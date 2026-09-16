@@ -131,7 +131,7 @@
   <div class="headrow">
     <h1 id="appTitle">📓 台指交易日誌</h1>
     <div style="display:flex;align-items:center;gap:10px;">
-      <div class="ticker"><span id="syncDot" class="sync-dot"></span><span id="syncText">未同步</span> <span style="opacity:.4;">v2.23</span></div>
+      <div class="ticker"><span id="syncDot" class="sync-dot"></span><span id="syncText">未同步</span> <span style="opacity:.4;">v2.24</span></div>
       <span id="settingsGear" style="cursor:pointer;font-size:18px;" onclick="openSettings()">⚙</span>
     </div>
   </div>
@@ -165,6 +165,10 @@ const defaultState = () => ({
   checklistTemplate: ['確認今日盤前規劃方向','檢查目前部位風險','設定停損點位','確認口數符合資金控管','情緒是否平穩，非報復性交易'],
   checklistLog: [],
   trades: [],
+  futuresProducts: [
+    { id:'mxf', name:'微型台指', feePerSide:15, taxPerSide:9, multiplier:10, marginInit:0, marginMaintain:0 },
+    { id:'mtx', name:'小型台指', feePerSide:25, taxPerSide:0, multiplier:50, marginInit:0, marginMaintain:0 },
+  ],
   stockAccounts: ['我','媽媽','爸爸','婆婆','老公','語安','語樂'],
   stockTrades: [],
   stockCapital: {},
@@ -997,19 +1001,30 @@ function tradePoints(t){
   const qty = Math.min(entryQty, exitQty);
   return t.direction==='多' ? (avgExit-avgEntry)*qty : (avgEntry-avgExit)*qty;
 }
-function tradeCost(t){
+function getProduct(t){
+  const list = state.futuresProducts||[];
+  const found = t && t.productId ? list.find(p=>p.id===t.productId) : null;
+  if(found) return found;
+  // 舊資料或找不到商品時，退回使用全域設定，維持相容
   const s = state.settings;
-  const feeSide = s.feePerSide||0, taxSide = s.taxPerSide||0;
+  return { id:'', name:'（預設）', feePerSide:s.feePerSide||0, taxPerSide:s.taxPerSide||0,
+           multiplier:s.multiplier||10, marginInit:s.marginInit||0, marginMaintain:s.marginMaintain||0 };
+}
+function tradeCost(t){
+  const p = getProduct(t);
   const entryQty = (t.entries||[]).reduce((sum,e)=>sum+(e.qty||0),0);
   const exitQty = (t.exits||[]).reduce((sum,e)=>sum+(e.qty||0),0);
   const qty = Math.min(entryQty, exitQty) || 0;
-  const fee = feeSide * qty * 2; // 進+出兩邊手續費
-  const tax = taxSide * qty * 2; // 進+出兩邊交易稅（固定金額）
+  const fee = (p.feePerSide||0) * qty * 2; // 進+出兩邊手續費
+  const tax = (p.taxPerSide||0) * qty * 2; // 進+出兩邊交易稅（固定金額）
   return fee + tax;
 }
 function tradeNetAmount(t){
-  const mult = state.settings.multiplier||10;
+  const mult = getProduct(t).multiplier||10;
   return tradePoints(t)*mult - tradeCost(t);
+}
+function tradeExitDate(t){
+  return t.exitDate || t.date;
 }
 let editingTradeId = null;
 
@@ -1072,7 +1087,10 @@ function renderLog(){
   const to = futuresDateTo || today;
   const isAll = futuresDateFrom==='__all__';
   const list=[...state.trades].sort((a,b)=>b.date.localeCompare(a.date)||b.session.localeCompare(a.session));
-  const monthTradesAll = isAll ? state.trades : state.trades.filter(t=>t.date>=from && t.date<=to);
+  const monthTradesAll = isAll ? state.trades : state.trades.filter(t=>{
+    const d = isTradeOpen(t) ? t.date : tradeExitDate(t); // 已平倉以出場日計算
+    return d>=from && d<=to;
+  });
   const openCount = monthTradesAll.filter(isTradeOpen).length;
   const monthTrades = monthTradesAll.filter(t=>!isTradeOpen(t));
   const pts = monthTrades.reduce((s,t)=>s+tradePoints(t),0);
@@ -1087,6 +1105,7 @@ function renderLog(){
 
   const editing = editingTradeId ? state.trades.find(t=>t.id===editingTradeId) : null;
   const ev = editing || { date:todayStr(), session:'早盤', direction:'多', trend:'', prevState:'', orderType:'',
+    productId:(state.futuresProducts&&state.futuresProducts[0]&&state.futuresProducts[0].id)||'', exitDate:'',
     entries:[{price:'',qty:1}], exits:[{price:'',qty:1}], note:'' };
   const chip=(field,val,cur,onClass)=> `<div class="chip ${cur===val?onClass:''}" data-f="${field}" data-v="${val}" onclick="pick(this)">${val}</div>`;
 
@@ -1097,7 +1116,12 @@ function renderLog(){
   const yesterday = new Date(Date.now()-86400000).toISOString().slice(0,10);
   const todayBal = futuresBalanceAsOf(today);
   const yestBal = futuresBalanceAsOf(yesterday);
-  const requiredMargin = openQty * marginInit;
+  // 依各商品的原始保證金分別計算後加總
+  const requiredMargin = state.trades.filter(isTradeOpen).reduce((sum,t)=>{
+    const qty = (t.entries||[]).reduce((a,e)=>a+(e.qty||0),0);
+    const pm = getProduct(t).marginInit || marginInit || 0;
+    return sum + qty*pm;
+  }, 0);
   const riskIndex = (todayBal!==null && requiredMargin>0) ? (todayBal/requiredMargin*100) : null;
   const riskColor = riskIndex===null? 'var(--sub)' : riskIndex>=150? 'var(--red)' : riskIndex>=100? 'var(--gold)' : 'var(--green)';
 
@@ -1134,11 +1158,11 @@ function renderLog(){
     <div class="kv"><span>本月目標達成度</span><span class="v">${Math.round(goalPct)}%（目標 ${goal.toLocaleString()} 元）</span></div>
     ` : `<div class="hint">到「⚙ 設定」填「本月獲利目標」可以看達成度。</div>`}
     <div class="kv"><span>目前持倉口數</span><span class="v">${openQty} 口</span></div>
-    ${marginInit>0? `
+    ${requiredMargin>0? `
     <div class="kv"><span>所需原始保證金</span><span class="v">${requiredMargin.toLocaleString()} 元</span></div>
     <div class="kv"><span>風險指標</span><span class="v" style="color:${riskColor}">${riskIndex===null?'—':Math.round(riskIndex)+'%'}</span></div>
     <div class="hint">風險指標 ≥150% 較安全、100~150% 留意、<100% 有被追繳風險。</div>
-    ` : `<div class="hint">到「⚙ 設定」填「原始保證金」可以看風險指標。</div>`}
+    ` : `<div class="hint">到「⚙ 設定」→「費用/保證金」幫各商品填「原始保證金」，有持倉時就會顯示風險指標。</div>`}
     <h2 style="margin-top:14px;">帳戶餘額（自動計算：起始資金＋入出金＋已平倉損益）</h2>
     <div style="font-family:var(--mono);font-size:22px;font-weight:700;margin:10px 0;">
       今日餘額：${Math.round(todayBal).toLocaleString()} 元
@@ -1151,8 +1175,12 @@ function renderLog(){
   <div class="card">
     <h2 style="cursor:pointer;" onclick="toggleFuturesAddForm()">${editing? '編輯交易紀錄' : '新增交易紀錄'} <span style="color:var(--gold);font-size:12px;">${futuresAddFormOpen||editing?'▲ 收合':'▼ 展開'}</span></h2>
     ${futuresAddFormOpen||editing? `
+    <div class="field"><label>商品</label>
+      <div class="btnrow">${(state.futuresProducts||[]).map(p=>`<div class="chip ${ev.productId===p.id?'gold-on':''}" data-f="t_product" data-v="${p.id}" onclick="pick(this)">${p.name}</div>`).join('')}</div>
+      <div class="hint">商品的手續費、交易稅、每點金額請到「⚙ 設定」→「費用/保證金」設定。</div>
+    </div>
     <div class="grid2">
-      <div class="field"><label>日期</label><input type="date" id="t_date" value="${ev.date}"></div>
+      <div class="field"><label>進場日期</label><input type="date" id="t_date" value="${ev.date}"></div>
       <div class="field"><label>盤別</label>
         <div class="btnrow">
           ${chip('t_session','早盤',ev.session,'gold-on')}
@@ -1193,6 +1221,9 @@ function renderLog(){
       <div class="field"><label>出場點位（尚未出場可留空＝持倉中）</label><input type="number" id="t_xin" value="${(ev.exits&&ev.exits[0]&&ev.exits[0].price!==''&&ev.exits[0].price!==undefined)?ev.exits[0].price:''}" placeholder="44239"></div>
       <div class="field"><label>出場口數</label><input type="number" id="t_xqty" value="${(ev.exits&&ev.exits[0]&&ev.exits[0].qty)||1}"></div>
     </div>
+    <div class="field"><label>出場日期（留空＝同進場日）</label><input type="date" id="t_xdate" value="${ev.exitDate||''}">
+      <div class="hint">跨日的單子填上實際平倉日，損益統計會以出場日期計算。</div>
+    </div>
     <div class="field"><label>備註</label>${noteToolbar('t_note')}<textarea id="t_note" placeholder="這筆的想法、盤中變化…">${escapeHtml(ev.note||'')}</textarea></div>
     <div class="btnrow">
       <button class="primary-btn" style="flex:1;" onclick="saveTrade()">${editing? '更新交易' : '儲存交易'}</button>
@@ -1204,7 +1235,7 @@ function renderLog(){
   <div class="card">
     <h2 style="cursor:pointer;" onclick="toggleFuturesBreakdown()">📅 每月/每年損益（期貨） <span style="color:var(--gold);font-size:12px;">${futuresBreakdownOpen?'▲ 收合':'▼ 展開'}</span></h2>
   </div>
-  ${futuresBreakdownOpen? breakdownCard('每月/每年損益（期貨）', state.trades.filter(t=>!isTradeOpen(t)), tradeNetAmount, 'date') : ''}
+  ${futuresBreakdownOpen? breakdownCard('每月/每年損益（期貨）', state.trades.filter(t=>!isTradeOpen(t)).map(t=>({...t, _closeDate:tradeExitDate(t)})), tradeNetAmount, '_closeDate') : ''}
 
   <div class="card">
     <h2 style="cursor:pointer;" onclick="toggleFuturesList()">交易紀錄 <span style="color:var(--gold);font-size:12px;">${futuresListOpen?'▲ 收合':'▼ 展開'}</span></h2>
@@ -1232,7 +1263,7 @@ function renderLog(){
       return `
       <div class="entry">
         <div class="entry-top">
-          <span>${t.date} · ${t.session} <span class="pill ${t.direction==='多'?'long':'short'}">${t.direction}</span> ${t.trend?`<span class="pill">${t.trend}</span>`:''} ${t.orderType?`<span class="pill">${t.orderType}</span>`:''}</span>
+          <span>${t.date}${tradeExitDate(t)!==t.date?`→${tradeExitDate(t)}`:''} · ${t.session} <span class="pill">${getProduct(t).name}</span> <span class="pill ${t.direction==='多'?'long':'short'}">${t.direction}</span> ${t.trend?`<span class="pill">${t.trend}</span>`:''} ${t.orderType?`<span class="pill">${t.orderType}</span>`:''}</span>
           ${open? `<span style="color:var(--sub);font-family:var(--mono);font-weight:700;">持倉中</span>` :
             `<span style="color:${p>0?'var(--red)':p<0?'var(--green)':'var(--sub)'};font-family:var(--mono);font-weight:700;">${p>=0?'+':''}${Math.round(p)}點</span>`}
         </div>
@@ -1276,12 +1307,14 @@ function saveTrade(){
   const trend = document.querySelector('[data-f="t_trend"].gold-on')?.dataset.v || '';
   const prev = document.querySelector('[data-f="t_prev"].gold-on')?.dataset.v || '';
   const orderType = document.querySelector('[data-f="t_order"].gold-on')?.dataset.v || '';
+  const productId = document.querySelector('[data-f="t_product"].gold-on')?.dataset.v || ((state.futuresProducts&&state.futuresProducts[0]&&state.futuresProducts[0].id)||'');
   const ein=num(g('t_ein')), eqty=num(g('t_eqty')), xin=num(g('t_xin')), xqty=num(g('t_xqty'));
   if(ein===null){ toast('請輸入進場點位'); return; }
   const record = {
-    date:g('t_date'), session, direction, trend, prevState:prev, orderType,
+    date:g('t_date'), session, direction, trend, prevState:prev, orderType, productId,
     entries:[{price:ein, qty:eqty||1}],
     exits: xin===null ? [] : [{price:xin, qty:xqty||1}],
+    exitDate: xin===null ? '' : (g('t_xdate') || g('t_date')),
     note:g('t_note')
   };
   if(editingTradeId){
@@ -2181,8 +2214,8 @@ function renderAnalytics(){
 
   let rows = [];
   if(analyticsSrc.futures){
-    state.trades.filter(t=>!isTradeOpen(t) && inRange(t.date)).forEach(t=>{
-      rows.push({date:t.date, amount:tradeNetAmount(t), src:'期貨'});
+    state.trades.filter(t=>!isTradeOpen(t) && inRange(tradeExitDate(t))).forEach(t=>{
+      rows.push({date:tradeExitDate(t), amount:tradeNetAmount(t), src:'期貨'});
     });
   }
   if(analyticsSrc.stock){
@@ -2371,15 +2404,26 @@ function renderSettings(){
   } else if(settingsSection==='fees'){
     body = `
     <div class="card">
-      <h2>手續費 / 稅金設定</h2>
-      <div class="hint">直接填你來回一趟實際會扣的「單邊」金額就好，不用算比例。例如來回總共扣 30 元手續費、18 元交易稅，這裡就填單邊手續費 15、單邊交易稅 9（程式會自動 ×2 算進出兩邊）。</div>
-      <div class="grid3" style="margin-top:12px;">
-        <div class="field"><label>手續費(每口/單邊,元)</label><input type="number" id="g_fee" value="${s.feePerSide}"></div>
-        <div class="field"><label>交易稅(每口/單邊,元)</label><input type="number" id="g_tax" value="${s.taxPerSide}"></div>
-        <div class="field"><label>每點金額(元)</label><input type="number" id="g_mult" value="${s.multiplier}"></div>
+      <h2>期貨商品 / 費用設定</h2>
+      <div class="hint">每個商品可以分別設定手續費、交易稅、每點金額、保證金。手續費/交易稅請填「單邊每口」的金額（程式會自動 ×2 算進出兩邊）。每點金額：微型台指 10 元、小型台指 50 元、台指期 200 元。</div>
+      ${(state.futuresProducts||[]).map((p,i)=>`
+        <div class="entry" style="margin-top:10px;">
+          <div class="field"><label>商品名稱</label><input type="text" value="${escapeHtml(p.name)}" onchange="updateProduct(${i},'name',this.value)"></div>
+          <div class="grid3">
+            <div class="field"><label>手續費(單邊)</label><input type="number" value="${p.feePerSide||0}" onchange="updateProduct(${i},'feePerSide',this.value)"></div>
+            <div class="field"><label>交易稅(單邊)</label><input type="number" value="${p.taxPerSide||0}" onchange="updateProduct(${i},'taxPerSide',this.value)"></div>
+            <div class="field"><label>每點金額</label><input type="number" value="${p.multiplier||0}" onchange="updateProduct(${i},'multiplier',this.value)"></div>
+          </div>
+          <div class="grid2">
+            <div class="field"><label>原始保證金(每口)</label><input type="number" value="${p.marginInit||0}" onchange="updateProduct(${i},'marginInit',this.value)"></div>
+            <div class="field"><label>維持保證金(每口)</label><input type="number" value="${p.marginMaintain||0}" onchange="updateProduct(${i},'marginMaintain',this.value)"></div>
+          </div>
+          <div class="entry-actions"><span class="del-x" onclick="deleteProduct(${i})">刪除此商品 ✕</span></div>
+        </div>`).join('')}
+      <div class="btnrow" style="margin-top:10px;">
+        <input type="text" id="new_product_name" placeholder="新增商品名稱，例如：台指期" style="flex:1;">
+        <button class="ghost-btn" onclick="addProduct()">新增商品</button>
       </div>
-      <div class="hint">每點金額：微型台指 10 元；小型台指 50 元；台指期 200 元。</div>
-      <button class="ghost-btn" onclick="saveFeeSettings()">儲存費用設定</button>
     </div>
     <div class="card">
       <h2>🎯 期貨保證金 / 目標</h2>
@@ -2460,11 +2504,25 @@ function saveGeminiKey(){
   saveLocal();
   toast('Gemini Key 已儲存');
 }
-function saveFeeSettings(){
-  state.settings.feePerSide = num(document.getElementById('g_fee').value) || 0;
-  state.settings.taxPerSide = num(document.getElementById('g_tax').value) || 0;
-  state.settings.multiplier = num(document.getElementById('g_mult').value) || 10;
-  markDirty(); toast('費用設定已儲存');
+function updateProduct(i, field, value){
+  const p = state.futuresProducts[i];
+  if(!p) return;
+  p[field] = (field==='name') ? value.trim() : (num(value)||0);
+  markDirty();
+}
+function addProduct(){
+  const name = document.getElementById('new_product_name').value.trim();
+  if(!name){ toast('請輸入商品名稱'); return; }
+  state.futuresProducts.push({ id:uid(), name, feePerSide:0, taxPerSide:0, multiplier:10, marginInit:0, marginMaintain:0 });
+  markDirty(); toast('已新增商品');
+}
+function deleteProduct(i){
+  const p = state.futuresProducts[i];
+  if(!p) return;
+  const used = state.trades.filter(t=>t.productId===p.id).length;
+  if(used){ toast(`還有 ${used} 筆交易使用這個商品，不能刪除`); return; }
+  state.futuresProducts.splice(i,1);
+  markDirty();
 }
 function saveMarginSettings(){
   state.settings.marginInit = num(document.getElementById('g_margin_init').value) || 0;
@@ -2476,7 +2534,7 @@ function futuresBalanceAsOf(dateStr){
   const initial = state.settings.futuresCapital || 0;
   const ledgerNet = state.futuresCashLedger.filter(l=>l.date<=dateStr)
     .reduce((s,l)=> s + (l.type==='入金'?l.amount:-l.amount), 0);
-  const tradesNet = state.trades.filter(t=>!isTradeOpen(t) && t.date<=dateStr)
+  const tradesNet = state.trades.filter(t=>!isTradeOpen(t) && tradeExitDate(t)<=dateStr)
     .reduce((s,t)=>s+tradeNetAmount(t),0);
   return initial + ledgerNet + tradesNet;
 }
@@ -2499,10 +2557,13 @@ function exportExcel(){
   const wb = XLSX.utils.book_new();
 
   const futuresRows = state.trades.map(t=>({
-    日期:t.date, 盤別:t.session, 方向:t.direction, 順逆勢:t.trend, 上一盤狀態:t.prevState, 下單方式:t.orderType,
+    商品:getProduct(t).name,
+    進場日期:t.date, 出場日期:isTradeOpen(t)?'':tradeExitDate(t),
+    盤別:t.session, 方向:t.direction, 順逆勢:t.trend, 上一盤狀態:t.prevState, 下單方式:t.orderType,
     進場點位:(t.entries||[]).map(e=>e.price).join(','), 進場口數:(t.entries||[]).map(e=>e.qty).join(','),
     出場點位:(t.exits||[]).map(e=>e.price).join(','), 出場口數:(t.exits||[]).map(e=>e.qty).join(','),
-    毛利點數:Math.round(tradePoints(t)), 手續費稅金:Math.round(tradeCost(t)), 淨損益:Math.round(tradeNetAmount(t)),
+    狀態:isTradeOpen(t)?'持倉中':'已平倉',
+    毛利點數:isTradeOpen(t)?'':Math.round(tradePoints(t)), 手續費稅金:isTradeOpen(t)?'':Math.round(tradeCost(t)), 淨損益:isTradeOpen(t)?'':Math.round(tradeNetAmount(t)),
     備註:t.note
   }));
   XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(futuresRows), '期貨紀錄');
@@ -2692,6 +2753,7 @@ function bindTabEvents(){}
 
 /* ---------------- init ---------------- */
 state.trades.forEach(t=>{ if(t.orderType==='下單機') t.orderType='程式單'; });
+if(!state.futuresProducts || !state.futuresProducts.length) state.futuresProducts = defaultState().futuresProducts;
 applyTheme(state.settings.theme);
 applyMode(state.settings.mode);
 render();
