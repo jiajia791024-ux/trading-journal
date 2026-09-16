@@ -131,7 +131,7 @@
   <div class="headrow">
     <h1 id="appTitle">📓 台指交易日誌</h1>
     <div style="display:flex;align-items:center;gap:10px;">
-      <div class="ticker"><span id="syncDot" class="sync-dot"></span><span id="syncText">未同步</span> <span style="opacity:.4;">v2.24</span></div>
+      <div class="ticker"><span id="syncDot" class="sync-dot"></span><span id="syncText">未同步</span> <span style="opacity:.4;">v2.25</span></div>
       <span id="settingsGear" style="cursor:pointer;font-size:18px;" onclick="openSettings()">⚙</span>
     </div>
   </div>
@@ -194,8 +194,16 @@ function loadLocal(){
   }catch(e){}
   return defaultState();
 }
+let localStorageFull = false;
 function saveLocal(){
-  localStorage.setItem(LS_KEY, JSON.stringify(state));
+  try{
+    localStorage.setItem(LS_KEY, JSON.stringify(state));
+    localStorageFull = false;
+  }catch(e){
+    // 手機本機儲存空間不夠（通常是圖片累積太多），不要讓這個影響到跟 GitHub 的同步
+    console.error('本機儲存失敗', e);
+    localStorageFull = true;
+  }
 }
 function uid(){ return Date.now().toString(36)+Math.random().toString(36).slice(2,7); }
 function todayStr(){ return new Date().toISOString().slice(0,10); }
@@ -2377,6 +2385,7 @@ function renderSettings(){
     body = `
     <div class="card">
       <h2>GitHub 雲端同步</h2>
+      ${localStorageFull? `<div class="hint" style="color:var(--red);border:1px solid var(--red);border-radius:8px;padding:8px;">⚠️ 這台裝置的手機/瀏覽器本機儲存空間已滿（通常是圖片累積太多），本機備份暫時存不進去，但不影響跟 GitHub 雲端的同步——雲端才是真正的資料來源。建議之後筆記/規劃/複盤少放一點圖片，或到「備份」分頁把舊資料匯出後，用「清空所有資料」清一下本機再重新從雲端讀取。</div>`:''}
       <div class="hint">建議建立一個「私有」repo 專門存放資料檔（例如 trading-data），並用只限該 repo 權限的 Fine-grained token。App 本身可以放在另一個公開 repo 上用 GitHub Pages 開啟。</div>
       <div class="field" style="margin-top:12px;"><label>Personal Access Token</label><input type="text" id="g_token" value="${s.token}" placeholder="github_pat_xxx"></div>
       <div class="grid2">
