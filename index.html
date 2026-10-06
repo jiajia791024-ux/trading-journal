@@ -131,7 +131,7 @@
   <div class="headrow">
     <h1 id="appTitle">📓 台指交易日誌</h1>
     <div style="display:flex;align-items:center;gap:10px;">
-      <div class="ticker"><span id="syncDot" class="sync-dot"></span><span id="syncText">未同步</span> <span style="opacity:.4;">v2.25</span></div>
+      <div class="ticker"><span id="syncDot" class="sync-dot"></span><span id="syncText">未同步</span> <span style="opacity:.4;">v2.26</span></div>
       <span id="settingsGear" style="cursor:pointer;font-size:18px;" onclick="openSettings()">⚙</span>
     </div>
   </div>
@@ -195,6 +195,7 @@ function loadLocal(){
   return defaultState();
 }
 let localStorageFull = false;
+let sizeWarningShown = false;
 function saveLocal(){
   try{
     localStorage.setItem(LS_KEY, JSON.stringify(state));
@@ -347,8 +348,9 @@ async function pushToGithub(retrying){
     const payload = { ...state };
     delete payload.settings; // never store token in the synced file
     const sizeBytes = new Blob([JSON.stringify(payload)]).size;
-    if(sizeBytes > 5*1024*1024 && !retrying){
-      alert('提醒：你的資料檔已經超過 5MB（主要是筆記/規劃/複盤裡附的圖片），同步可能會變慢或失敗。建議之後圖片盡量壓縮小一點、少放幾張。這次還是會照常嘗試同步。');
+    if(sizeBytes > 5*1024*1024 && !retrying && !sizeWarningShown){
+      sizeWarningShown = true;
+      alert('提醒：你的資料檔已經超過 5MB（主要是筆記/規劃/複盤裡附的圖片），同步可能會變慢或失敗。建議之後圖片盡量壓縮小一點、少放幾張。這次還是會照常嘗試同步。（這個提醒這次開啟網頁只會跳一次）');
     }
     const sha = await ghPut(payload, state.meta.sha);
     state.meta.sha = sha;
@@ -1019,16 +1021,19 @@ function getProduct(t){
            multiplier:s.multiplier||10, marginInit:s.marginInit||0, marginMaintain:s.marginMaintain||0 };
 }
 function tradeCost(t){
+  // 優先用交易當下鎖存的費率，沒有的話（舊資料）才退回查目前的商品設定
   const p = getProduct(t);
+  const feeSide = t.feePerSide!==undefined ? t.feePerSide : (p.feePerSide||0);
+  const taxSide = t.taxPerSide!==undefined ? t.taxPerSide : (p.taxPerSide||0);
   const entryQty = (t.entries||[]).reduce((sum,e)=>sum+(e.qty||0),0);
   const exitQty = (t.exits||[]).reduce((sum,e)=>sum+(e.qty||0),0);
   const qty = Math.min(entryQty, exitQty) || 0;
-  const fee = (p.feePerSide||0) * qty * 2; // 進+出兩邊手續費
-  const tax = (p.taxPerSide||0) * qty * 2; // 進+出兩邊交易稅（固定金額）
+  const fee = feeSide * qty * 2; // 進+出兩邊手續費
+  const tax = taxSide * qty * 2; // 進+出兩邊交易稅（固定金額）
   return fee + tax;
 }
 function tradeNetAmount(t){
-  const mult = getProduct(t).multiplier||10;
+  const mult = t.multiplier!==undefined ? t.multiplier : (getProduct(t).multiplier||10);
   return tradePoints(t)*mult - tradeCost(t);
 }
 function tradeExitDate(t){
@@ -1318,8 +1323,18 @@ function saveTrade(){
   const productId = document.querySelector('[data-f="t_product"].gold-on')?.dataset.v || ((state.futuresProducts&&state.futuresProducts[0]&&state.futuresProducts[0].id)||'');
   const ein=num(g('t_ein')), eqty=num(g('t_eqty')), xin=num(g('t_xin')), xqty=num(g('t_xqty'));
   if(ein===null){ toast('請輸入進場點位'); return; }
+  // 鎖定「下單當下」的費率：新單一律用商品目前設定值鎖存；編輯舊單時，若商品沒換，保留原本鎖存的費率，不隨後續調整而改變
+  const existing = editingTradeId ? state.trades.find(t=>t.id===editingTradeId) : null;
+  let feeSnap;
+  if(existing && existing.productId===productId && existing.feePerSide!==undefined){
+    feeSnap = { feePerSide: existing.feePerSide, taxPerSide: existing.taxPerSide, multiplier: existing.multiplier };
+  } else {
+    const product = (state.futuresProducts||[]).find(p=>p.id===productId) || {};
+    feeSnap = { feePerSide: product.feePerSide||0, taxPerSide: product.taxPerSide||0, multiplier: product.multiplier||10 };
+  }
   const record = {
     date:g('t_date'), session, direction, trend, prevState:prev, orderType, productId,
+    feePerSide: feeSnap.feePerSide, taxPerSide: feeSnap.taxPerSide, multiplier: feeSnap.multiplier,
     entries:[{price:ein, qty:eqty||1}],
     exits: xin===null ? [] : [{price:xin, qty:xqty||1}],
     exitDate: xin===null ? '' : (g('t_xdate') || g('t_date')),
