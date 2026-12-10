@@ -123,6 +123,16 @@
   .subtab.on{background:color-mix(in srgb, var(--gold) 18%, transparent);color:var(--gold);}
   .hint{font-size:11px;color:var(--sub);margin-top:4px;line-height:1.5;}
   a{color:var(--cyan);}
+  .cal{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:3px;}
+  .cal-w{font-size:11px;color:var(--sub);text-align:center;}
+  .cal-d{min-height:56px;border:1px solid var(--line);border-radius:6px;padding:3px;display:flex;flex-direction:column;font-size:11px;overflow:hidden;}
+  .cal-d span,.cal-d small{color:var(--sub);}
+  .cal-d b{font-family:var(--mono);margin-top:auto;white-space:nowrap;font-size:clamp(9px,2.7vw,13px);}
+  .cal-d.win{background:var(--red-dim);cursor:pointer;} .cal-d.lose{background:var(--green-dim);cursor:pointer;} .cal-d.even{cursor:pointer;}
+  .cal-d.sel{border-color:var(--gold);}
+  .sum{width:100%;border-collapse:collapse;font-size:13px;font-family:var(--mono);}
+  .sum th,.sum td{padding:7px 2px;border-bottom:1px solid var(--line);text-align:right;}
+  .sum th:first-child,.sum td:first-child{text-align:left;}
 </style>
 </head>
 <body>
@@ -131,7 +141,7 @@
   <div class="headrow">
     <h1 id="appTitle">📓 台指交易日誌</h1>
     <div style="display:flex;align-items:center;gap:10px;">
-      <div class="ticker"><span id="syncDot" class="sync-dot"></span><span id="syncText">未同步</span> <span style="opacity:.4;">v2.26</span></div>
+      <div class="ticker"><span id="syncDot" class="sync-dot"></span><span id="syncText">未同步</span> <span style="opacity:.4;">v2.27</span></div>
       <span id="settingsGear" style="cursor:pointer;font-size:18px;" onclick="openSettings()">⚙</span>
     </div>
   </div>
@@ -165,6 +175,7 @@ const defaultState = () => ({
   checklistTemplate: ['確認今日盤前規劃方向','檢查目前部位風險','設定停損點位','確認口數符合資金控管','情緒是否平穩，非報復性交易'],
   checklistLog: [],
   trades: [],
+  simTrades: [],
   futuresProducts: [
     { id:'mxf', name:'微型台指', feePerSide:15, taxPerSide:9, multiplier:10, marginInit:0, marginMaintain:0 },
     { id:'mtx', name:'小型台指', feePerSide:25, taxPerSide:0, multiplier:50, marginInit:0, marginMaintain:0 },
@@ -207,7 +218,8 @@ function saveLocal(){
   }
 }
 function uid(){ return Date.now().toString(36)+Math.random().toString(36).slice(2,7); }
-function todayStr(){ return new Date().toISOString().slice(0,10); }
+function localDate(d){ return `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}`; }
+function todayStr(){ return localDate(new Date()); }
 
 function markDirty(){
   state.meta.updatedAt = new Date().toISOString();
@@ -321,7 +333,7 @@ function scheduleSync(){
   pushTimer = setTimeout(pushToGithub, 1500);
 }
 
-const MERGE_ARRAY_KEYS = ['marketData','sentiment','plans','checklistLog','trades','stockTrades','stockCashLedger','futuresCashLedger','customLinks','techNotes','dividendPayouts','dividendHoldings'];
+const MERGE_ARRAY_KEYS = ['marketData','sentiment','plans','checklistLog','trades','simTrades','stockTrades','stockCashLedger','futuresCashLedger','customLinks','techNotes','dividendPayouts','dividendHoldings'];
 const MERGE_LIST_KEYS = ['techTopCategories','techCategories','stockAccounts','checklistTemplate'];
 function mergeStateForConflict(localState, remoteState){
   const merged = { ...remoteState, ...localState };
@@ -408,7 +420,9 @@ const ALL_TABS = [
   {id:'sentiment', label:'市場情緒'},
   {id:'plan', label:'盤前記錄'},
   {id:'confirm', label:'交易前確認'},
-  {id:'log', label:'期貨紀錄'},
+  {id:'log', label:'期貨實單'},
+  {id:'sim', label:'期貨模擬'},
+  {id:'calendar', label:'📅日期總表'},
   {id:'stock', label:'股票紀錄'},
   {id:'cash', label:'💰資金管理'},
   {id:'dividend', label:'📈存股目標'},
@@ -417,16 +431,14 @@ const ALL_TABS = [
   {id:'notes', label:'📚筆記'},
 ];
 function getVisibleTabs(){
-  const cfg = state.settings.tabConfig;
-  if(!cfg || !cfg.length) return ALL_TABS;
   const map = Object.fromEntries(ALL_TABS.map(t=>[t.id,t]));
-  const list = cfg.filter(c=>c.visible!==false && map[c.id]).map(c=>map[c.id]);
+  const list = getTabConfigFull().filter(c=>c.visible!==false && map[c.id]).map(c=>map[c.id]);
   return list.length ? list : ALL_TABS;
 }
 function openSettings(){ activeTab = 'settings'; render(); }
 
 let showTabOverflow = false;
-const PRIMARY_TAB_COUNT = 5;
+const PRIMARY_TAB_COUNT = 7;
 function renderOverflowPanel(list){
   const panel = document.getElementById('tabOverflowPanel');
   if(!panel) return;
@@ -459,7 +471,12 @@ function render(){
   else if(activeTab==='sentiment') main.innerHTML = renderSentiment();
   else if(activeTab==='plan') main.innerHTML = renderPlan();
   else if(activeTab==='confirm') main.innerHTML = renderConfirm();
-  else if(activeTab==='log') main.innerHTML = renderLog();
+  else if(activeTab==='log' || activeTab==='sim'){
+    const mode = activeTab==='sim' ? 'sim' : 'real';
+    if(mode!==logMode){ logMode = mode; editingTradeId = null; futuresDateFrom = futuresDateTo = futuresListDateFrom = futuresListDateTo = ''; }
+    main.innerHTML = renderLog();
+  }
+  else if(activeTab==='calendar') main.innerHTML = renderCalendar();
   else if(activeTab==='stock') main.innerHTML = renderStock();
   else if(activeTab==='cash') main.innerHTML = renderCash();
   else if(activeTab==='dividend') main.innerHTML = renderDividend();
@@ -1093,14 +1110,17 @@ function breakdownCard(title, trades, profitFn, dateField){
 let futuresAddFormOpen = false;
 let futuresBreakdownOpen = false;
 let futuresListOpen = false;
+let logMode = 'real';
+function tradeKey(){ return logMode==='sim' ? 'simTrades' : 'trades'; }
+function curTrades(){ return state[tradeKey()]; }
 function renderLog(){
   const today = todayStr();
   const defaultFrom = today.slice(0,8)+'01';
   const from = futuresDateFrom || defaultFrom;
   const to = futuresDateTo || today;
   const isAll = futuresDateFrom==='__all__';
-  const list=[...state.trades].sort((a,b)=>b.date.localeCompare(a.date)||b.session.localeCompare(a.session));
-  const monthTradesAll = isAll ? state.trades : state.trades.filter(t=>{
+  const list=[...curTrades()].sort((a,b)=>b.date.localeCompare(a.date)||b.session.localeCompare(a.session));
+  const monthTradesAll = isAll ? curTrades() : curTrades().filter(t=>{
     const d = isTradeOpen(t) ? t.date : tradeExitDate(t); // 已平倉以出場日計算
     return d>=from && d<=to;
   });
@@ -1116,7 +1136,7 @@ function renderLog(){
   const trendCount = monthTrades.filter(t=>t.trend==='順勢').length;
   const trendRate = monthTrades.length? Math.round(trendCount/monthTrades.length*100):0;
 
-  const editing = editingTradeId ? state.trades.find(t=>t.id===editingTradeId) : null;
+  const editing = editingTradeId ? curTrades().find(t=>t.id===editingTradeId) : null;
   const ev = editing || { date:todayStr(), session:'早盤', direction:'多', trend:'', prevState:'', orderType:'',
     productId:(state.futuresProducts&&state.futuresProducts[0]&&state.futuresProducts[0].id)||'', exitDate:'',
     entries:[{price:'',qty:1}], exits:[{price:'',qty:1}], note:'' };
@@ -1124,13 +1144,13 @@ function renderLog(){
 
   const goal = state.settings.futuresGoal||0;
   const goalPct = goal>0? Math.max(0,Math.min(999,(netAmt/goal*100))) : 0;
-  const openQty = state.trades.filter(isTradeOpen).reduce((s,t)=>s+(t.entries||[]).reduce((a,e)=>a+(e.qty||0),0),0);
+  const openQty = curTrades().filter(isTradeOpen).reduce((s,t)=>s+(t.entries||[]).reduce((a,e)=>a+(e.qty||0),0),0);
   const marginInit = state.settings.marginInit||0;
-  const yesterday = new Date(Date.now()-86400000).toISOString().slice(0,10);
+  const yesterday = localDate(new Date(Date.now()-86400000));
   const todayBal = futuresBalanceAsOf(today);
   const yestBal = futuresBalanceAsOf(yesterday);
   // 依各商品的原始保證金分別計算後加總
-  const requiredMargin = state.trades.filter(isTradeOpen).reduce((sum,t)=>{
+  const requiredMargin = curTrades().filter(isTradeOpen).reduce((sum,t)=>{
     const qty = (t.entries||[]).reduce((a,e)=>a+(e.qty||0),0);
     const pm = getProduct(t).marginInit || marginInit || 0;
     return sum + qty*pm;
@@ -1138,9 +1158,10 @@ function renderLog(){
   const riskIndex = (todayBal!==null && requiredMargin>0) ? (todayBal/requiredMargin*100) : null;
   const riskColor = riskIndex===null? 'var(--sub)' : riskIndex>=150? 'var(--red)' : riskIndex>=100? 'var(--gold)' : 'var(--green)';
 
+  const isSim = logMode==='sim';
   return `
   <div class="card">
-    <h2>績效統計${isAll?'（全部）':`（${from} ~ ${to}）`}</h2>
+    <h2>${isSim?'🧪 模擬':'💵 實單'}績效統計${isAll?'（全部）':`（${from} ~ ${to}）`}</h2>
     <div class="grid2" style="margin-bottom:10px;align-items:end;">
       <div class="field" style="margin-bottom:0;"><label>起始日期</label><input type="date" value="${isAll?'':from}" onchange="setFuturesDateFrom(this.value)"></div>
       <div class="field" style="margin-bottom:0;"><label>結束日期</label><input type="date" value="${isAll?'':to}" onchange="setFuturesDateTo(this.value)"></div>
@@ -1165,7 +1186,7 @@ function renderLog(){
     ${openCount? `<div class="kv"><span>持倉中（不計入上面統計）</span><span class="v">${openCount} 筆</span></div>`:''}
   </div>
 
-  <div class="card">
+  ${isSim? '' : `<div class="card">
     <h2>🎯 目標與風險</h2>
     ${goal>0? `
     <div class="kv"><span>本月目標達成度</span><span class="v">${Math.round(goalPct)}%（目標 ${goal.toLocaleString()} 元）</span></div>
@@ -1183,10 +1204,10 @@ function renderLog(){
     <div class="kv"><span>昨日餘額</span><span class="v">${Math.round(yestBal).toLocaleString()}</span></div>
     <div class="kv"><span>今日變化</span><span class="v" style="color:${(todayBal-yestBal)>=0?'var(--red)':'var(--green)'}">${(todayBal-yestBal)>=0?'+':''}${Math.round(todayBal-yestBal).toLocaleString()}</span></div>
     <div class="hint" style="margin-top:8px;">起始資金、入金/出金記錄請到「💰資金管理」分頁設定。</div>
-  </div>
+  </div>`}
 
   <div class="card">
-    <h2 style="cursor:pointer;" onclick="toggleFuturesAddForm()">${editing? '編輯交易紀錄' : '新增交易紀錄'} <span style="color:var(--gold);font-size:12px;">${futuresAddFormOpen||editing?'▲ 收合':'▼ 展開'}</span></h2>
+    <h2 style="cursor:pointer;" onclick="toggleFuturesAddForm()">${editing? '編輯' : '新增'}${isSim?'模擬':'實單'}紀錄 <span style="color:var(--gold);font-size:12px;">${futuresAddFormOpen||editing?'▲ 收合':'▼ 展開'}</span></h2>
     ${futuresAddFormOpen||editing? `
     <div class="field"><label>商品</label>
       <div class="btnrow">${(state.futuresProducts||[]).map(p=>`<div class="chip ${ev.productId===p.id?'gold-on':''}" data-f="t_product" data-v="${p.id}" onclick="pick(this)">${p.name}</div>`).join('')}</div>
@@ -1248,7 +1269,7 @@ function renderLog(){
   <div class="card">
     <h2 style="cursor:pointer;" onclick="toggleFuturesBreakdown()">📅 每月/每年損益（期貨） <span style="color:var(--gold);font-size:12px;">${futuresBreakdownOpen?'▲ 收合':'▼ 展開'}</span></h2>
   </div>
-  ${futuresBreakdownOpen? breakdownCard('每月/每年損益（期貨）', state.trades.filter(t=>!isTradeOpen(t)).map(t=>({...t, _closeDate:tradeExitDate(t)})), tradeNetAmount, '_closeDate') : ''}
+  ${futuresBreakdownOpen? breakdownCard('每月/每年損益（期貨）', curTrades().filter(t=>!isTradeOpen(t)).map(t=>({...t, _closeDate:tradeExitDate(t)})), tradeNetAmount, '_closeDate') : ''}
 
   <div class="card">
     <h2 style="cursor:pointer;" onclick="toggleFuturesList()">交易紀錄 <span style="color:var(--gold);font-size:12px;">${futuresListOpen?'▲ 收合':'▼ 展開'}</span></h2>
@@ -1287,7 +1308,7 @@ function renderLog(){
         ${t.note?`<div class="entry-note" style="margin-top:6px;">${renderNoteText(t.note)}</div>`:''}
         <div class="entry-actions">
           <span class="ghost-btn" style="cursor:pointer;" onclick="editTrade('${t.id}')">編輯</span>
-          <span class="del-x" onclick="delItem('trades','${t.id}', this)">刪除 ✕</span>
+          <span class="del-x" onclick="delItem('${tradeKey()}','${t.id}', this)">刪除 ✕</span>
         </div>
       </div>`;
     }).join('') : '<div class="empty">尚無交易紀錄</div>'; })()}
@@ -1297,7 +1318,7 @@ function renderLog(){
 function setFuturesHistoryDate(v){ futuresHistoryDate = v; render(); }
 function editTrade(id){
   editingTradeId = id;
-  activeTab = 'log';
+  activeTab = logMode==='sim' ? 'sim' : 'log';
   render();
   document.getElementById('main').scrollIntoView({behavior:'smooth'});
 }
@@ -1324,7 +1345,7 @@ function saveTrade(){
   const ein=num(g('t_ein')), eqty=num(g('t_eqty')), xin=num(g('t_xin')), xqty=num(g('t_xqty'));
   if(ein===null){ toast('請輸入進場點位'); return; }
   // 鎖定「下單當下」的費率：新單一律用商品目前設定值鎖存；編輯舊單時，若商品沒換，保留原本鎖存的費率，不隨後續調整而改變
-  const existing = editingTradeId ? state.trades.find(t=>t.id===editingTradeId) : null;
+  const existing = editingTradeId ? curTrades().find(t=>t.id===editingTradeId) : null;
   let feeSnap;
   if(existing && existing.productId===productId && existing.feePerSide!==undefined){
     feeSnap = { feePerSide: existing.feePerSide, taxPerSide: existing.taxPerSide, multiplier: existing.multiplier };
@@ -1341,15 +1362,78 @@ function saveTrade(){
     note:g('t_note')
   };
   if(editingTradeId){
-    const idx = state.trades.findIndex(t=>t.id===editingTradeId);
-    if(idx>-1) state.trades[idx] = {...state.trades[idx], ...record};
+    const idx = curTrades().findIndex(t=>t.id===editingTradeId);
+    if(idx>-1) curTrades()[idx] = {...curTrades()[idx], ...record};
     editingTradeId = null;
     markDirty(); toast('已更新交易');
   } else {
-    state.trades.push({ id:uid(), ...record });
+    curTrades().push({ id:uid(), ...record });
 
     markDirty(); toast('已儲存交易');
   }
+}
+
+/* ---------------- 日期總表 ---------------- */
+let calMode = 'real', calMonth = '', calDay = '';
+function setCalMode(m){ calMode = m; calDay = ''; render(); }
+function moveCal(n){
+  const [y,m] = (calMonth||todayStr().slice(0,7)).split('-').map(Number);
+  calMonth = n===0 ? '' : localDate(new Date(y, m-1+n, 1)).slice(0,7);
+  calDay = ''; render();
+}
+function pickCalDay(d){ calDay = calDay===d ? '' : d; render(); }
+function closedLots(t){
+  const sum = a=>(a||[]).reduce((s,e)=>s+(e.qty||0),0);
+  return Math.min(sum(t.entries), sum(t.exits));
+}
+function signed(v){ return (v>0?'+':'')+Math.round(v).toLocaleString(); }
+function pnlColor(v){ return v>0?'var(--red)':v<0?'var(--green)':'var(--sub)'; }
+function renderCalendar(){
+  const ym = calMonth || todayStr().slice(0,7);
+  const [y,m] = ym.split('-').map(Number);
+  const days = {}, total = {n:0,lots:0,pts:0,net:0};
+  state[calMode==='sim'?'simTrades':'trades'].forEach(t=>{
+    if(isTradeOpen(t)) return;
+    const d = tradeExitDate(t);
+    if(!d || !d.startsWith(ym)) return;
+    const r = days[d] || (days[d]={n:0,lots:0,pts:0,net:0,list:[]});
+    [r,total].forEach(x=>{ x.n++; x.lots+=closedLots(t); x.pts+=tradePoints(t); x.net+=tradeNetAmount(t); });
+    r.list.push(t);
+  });
+  const dates = Object.keys(days).sort();
+  const lead = (new Date(y,m-1,1).getDay()+6)%7;
+  const short = v=> Math.abs(v)>=10000 ? (v>0?'+':'')+(v/10000).toFixed(1)+'萬' : signed(v);
+  let cells = ['一','二','三','四','五','六','日'].map(w=>`<div class="cal-w">${w}</div>`).join('') + '<div></div>'.repeat(lead);
+  for(let i=1;i<=new Date(y,m,0).getDate();i++){
+    const d = `${ym}-${String(i).padStart(2,'0')}`, r = days[d];
+    cells += `<div class="cal-d ${r?(r.net>0?'win':r.net<0?'lose':'even'):''} ${calDay===d?'sel':''}" ${r?`onclick="pickCalDay('${d}')"`:''}>
+      <span>${i}</span>${r?`<b style="color:${pnlColor(r.net)}">${short(r.net)}</b><small>${r.lots}口</small>`:''}</div>`;
+  }
+  const sel = days[calDay];
+  const row = (label,r,attr='')=>`<tr ${attr}><td>${label}</td><td>${r.n}</td><td>${r.lots}</td><td style="color:${pnlColor(r.pts)}">${signed(r.pts)}</td><td style="color:${pnlColor(r.net)}">${signed(r.net)}</td></tr>`;
+  return `
+  <div class="card">
+    <div class="btnrow" style="margin-bottom:12px;">
+      <div class="chip ${calMode==='real'?'gold-on':''}" onclick="setCalMode('real')">💵 實單</div>
+      <div class="chip ${calMode==='sim'?'gold-on':''}" onclick="setCalMode('sim')">🧪 模擬</div>
+    </div>
+    <div class="btnrow" style="align-items:center;margin-bottom:10px;">
+      <button class="ghost-btn" onclick="moveCal(-1)">‹</button><b>${y} 年 ${m} 月</b>
+      <button class="ghost-btn" onclick="moveCal(1)">›</button>
+      <button class="ghost-btn" onclick="moveCal(0)">本月</button>
+    </div>
+    <div style="font-family:var(--mono);font-size:24px;font-weight:700;color:${pnlColor(total.net)}">${signed(total.net)} 元</div>
+    <div class="hint" style="margin-bottom:10px;">${calMode==='sim'?'模擬':'實單'}：交易 ${dates.length} 天（賺 ${dates.filter(d=>days[d].net>0).length}／賠 ${dates.filter(d=>days[d].net<0).length}），共 ${total.lots} 口</div>
+    <div class="cal">${cells}</div>
+  </div>
+  ${sel? `<div class="card"><h2>${calDay} 明細</h2>${sel.list.map(t=>`
+    <div class="kv"><span>${t.session}・${getProduct(t).name}・${t.direction} ${closedLots(t)}口</span><span class="v" style="color:${pnlColor(tradeNetAmount(t))}">${signed(tradeNetAmount(t))}</span></div>`).join('')}</div>` : ''}
+  <div class="card">
+    <h2>每日總表（${calMode==='sim'?'模擬':'實單'}）</h2>
+    ${dates.length? `<table class="sum"><tr><th>日期</th><th>筆</th><th>口數</th><th>點數</th><th>淨損益</th></tr>
+      ${dates.map(d=>row(d.slice(5),days[d],`onclick="pickCalDay('${d}')"`)).join('')}
+      ${row('<b>合計</b>',total)}</table>` : '<div class="empty">這個月沒有已平倉紀錄</div>'}
+  </div>`;
 }
 
 /* ---------------- 資金管理 tab ---------------- */
@@ -2318,12 +2402,14 @@ function setAnalyticsTo(v){ analyticsTo = v; render(); }
 /* ---------------- 設定 tab ---------------- */
 function getTabConfigFull(){
   const cfg = state.settings.tabConfig;
-  if(cfg && cfg.length){
-    const existingIds = cfg.map(c=>c.id);
-    const missing = ALL_TABS.filter(t=>!existingIds.includes(t.id)).map(t=>({id:t.id, visible:true}));
-    return [...cfg, ...missing];
-  }
-  return ALL_TABS.map(t=>({id:t.id, visible:true}));
+  if(!cfg || !cfg.length) return ALL_TABS.map(t=>({id:t.id, visible:true}));
+  const out = [...cfg];
+  ALL_TABS.forEach((t,i)=>{
+    if(out.some(c=>c.id===t.id)) return;
+    const prev = i ? out.findIndex(c=>c.id===ALL_TABS[i-1].id) : -1;
+    out.splice(prev<0 ? out.length : prev+1, 0, {id:t.id, visible:true});
+  });
+  return out;
 }
 function toggleTabVisible(id){
   let cfg = getTabConfigFull();
@@ -2475,14 +2561,14 @@ function renderSettings(){
   return sectionTabs + body;
 }
 function hasLocalData(){
-  return (state.trades.length + state.stockTrades.length + state.marketData.length +
+  return (state.trades.length + state.simTrades.length + state.stockTrades.length + state.marketData.length +
           state.plans.length + state.sentiment.length + state.checklistLog.length +
           state.stockCashLedger.length) > 0;
 }
 function remoteHasData(remoteData){
   if(!remoteData) return false;
   const c = k => (remoteData[k]||[]).length;
-  return (c('trades')+c('stockTrades')+c('marketData')+c('plans')+c('sentiment')+c('checklistLog')+c('stockCashLedger')) > 0;
+  return (c('trades')+c('simTrades')+c('stockTrades')+c('marketData')+c('plans')+c('sentiment')+c('checklistLog')+c('stockCashLedger')) > 0;
 }
 async function saveSettings(){
   state.settings = {
@@ -2543,7 +2629,7 @@ function addProduct(){
 function deleteProduct(i){
   const p = state.futuresProducts[i];
   if(!p) return;
-  const used = state.trades.filter(t=>t.productId===p.id).length;
+  const used = [...state.trades,...state.simTrades].filter(t=>t.productId===p.id).length;
   if(used){ toast(`還有 ${used} 筆交易使用這個商品，不能刪除`); return; }
   state.futuresProducts.splice(i,1);
   markDirty();
@@ -2580,7 +2666,7 @@ function exportExcel(){
   if(typeof XLSX === 'undefined'){ toast('Excel 元件載入失敗，請檢查網路連線'); return; }
   const wb = XLSX.utils.book_new();
 
-  const futuresRows = state.trades.map(t=>({
+  const toRows = list => list.map(t=>({
     商品:getProduct(t).name,
     進場日期:t.date, 出場日期:isTradeOpen(t)?'':tradeExitDate(t),
     盤別:t.session, 方向:t.direction, 順逆勢:t.trend, 上一盤狀態:t.prevState, 下單方式:t.orderType,
@@ -2590,7 +2676,8 @@ function exportExcel(){
     毛利點數:isTradeOpen(t)?'':Math.round(tradePoints(t)), 手續費稅金:isTradeOpen(t)?'':Math.round(tradeCost(t)), 淨損益:isTradeOpen(t)?'':Math.round(tradeNetAmount(t)),
     備註:t.note
   }));
-  XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(futuresRows), '期貨紀錄');
+  XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(toRows(state.trades)), '期貨實單');
+  XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(toRows(state.simTrades)), '期貨模擬');
 
   const stockRows = state.stockTrades.map(t=>{
     const exits = getExitLots(t);
