@@ -141,7 +141,7 @@
   <div class="headrow">
     <h1 id="appTitle">📓 台指交易日誌</h1>
     <div style="display:flex;align-items:center;gap:10px;">
-      <div class="ticker"><span id="syncDot" class="sync-dot"></span><span id="syncText">未同步</span> <span style="opacity:.4;">v2.29</span></div>
+      <div class="ticker"><span id="syncDot" class="sync-dot"></span><span id="syncText">未同步</span> <span style="opacity:.4;">v2.32</span></div>
       <span id="settingsGear" style="cursor:pointer;font-size:18px;" onclick="openSettings()">⚙</span>
     </div>
   </div>
@@ -176,6 +176,7 @@ const defaultState = () => ({
   checklistLog: [],
   trades: [],
   simTrades: [],
+  tsmcLog: [],
   futuresProducts: [
     { id:'mxf', name:'微型台指', feePerSide:15, taxPerSide:9, multiplier:10, marginInit:0, marginMaintain:0 },
     { id:'mtx', name:'小型台指', feePerSide:25, taxPerSide:0, multiplier:50, marginInit:0, marginMaintain:0 },
@@ -333,7 +334,7 @@ function scheduleSync(){
   pushTimer = setTimeout(pushToGithub, 1500);
 }
 
-const MERGE_ARRAY_KEYS = ['marketData','sentiment','plans','checklistLog','trades','simTrades','stockTrades','stockCashLedger','futuresCashLedger','customLinks','techNotes','dividendPayouts','dividendHoldings'];
+const MERGE_ARRAY_KEYS = ['marketData','sentiment','plans','checklistLog','trades','simTrades','tsmcLog','stockTrades','stockCashLedger','futuresCashLedger','customLinks','techNotes','dividendPayouts','dividendHoldings'];
 const MERGE_LIST_KEYS = ['techTopCategories','techCategories','stockAccounts','checklistTemplate'];
 function mergeStateForConflict(localState, remoteState){
   const merged = { ...remoteState, ...localState };
@@ -421,6 +422,7 @@ const ALL_TABS = [
   {id:'plan', label:'盤前記錄'},
   {id:'confirm', label:'交易前確認'},
   {id:'log', label:'期貨實單'},
+  {id:'tsmc', label:'台積電量'},
   {id:'sim', label:'期貨模擬'},
   {id:'calendar', label:'📅日期總表'},
   {id:'stock', label:'股票紀錄'},
@@ -438,7 +440,7 @@ function getVisibleTabs(){
 function openSettings(){ activeTab = 'settings'; render(); }
 
 let showTabOverflow = false;
-const PRIMARY_TAB_COUNT = 7;
+const PRIMARY_TAB_COUNT = 8;
 function renderOverflowPanel(list){
   const panel = document.getElementById('tabOverflowPanel');
   if(!panel) return;
@@ -476,6 +478,7 @@ function render(){
     if(mode!==logMode){ logMode = mode; editingTradeId = null; futuresDateFrom = futuresDateTo = futuresListDateFrom = futuresListDateTo = ''; }
     main.innerHTML = renderLog();
   }
+  else if(activeTab==='tsmc') main.innerHTML = renderTsmc();
   else if(activeTab==='calendar') main.innerHTML = renderCalendar();
   else if(activeTab==='stock') main.innerHTML = renderStock();
   else if(activeTab==='cash') main.innerHTML = renderCash();
@@ -1431,6 +1434,99 @@ function saveTrade(){
 
     markDirty(); toast('已儲存交易');
   }
+}
+
+/* ---------------- 台積電量 ---------------- */
+const TSMC_FIELDS = [['est10','10點估量(張)'],['v10','10點累積量(選填)'],['chg10','10點漲跌%'],['close','收盤量(張)'],['chg','收盤漲跌%'],['idx','台指收盤漲跌%']];
+function tsmcMigrate(){
+  const old = state.tsmcLog.filter(r=>r.slot);
+  if(!old.length) return;
+  old.forEach(r=>{
+    let t = state.tsmcLog.find(x=>!x.slot && x.date===r.date);
+    if(!t){ t = {id:uid(), date:r.date, ai:r.ai||''}; state.tsmcLog.push(t); }
+    if(r.slot==='10:00'){ t.v10 = r.vol; t.chg10 = r.chg; t.idx = t.idx ?? r.idx; }
+    else if(r.slot==='13:30'){ t.close = r.vol; t.chg = r.chg; t.idx = r.idx; }
+    else t.other = `${t.other||''} ${r.slot}：${r.vol??'—'}張`;
+  });
+  state.tsmcLog = state.tsmcLog.filter(r=>!r.slot);
+}
+function tsmcSorted(){ tsmcMigrate(); return [...state.tsmcLog].sort((a,b)=>b.date.localeCompare(a.date)); }
+function tsmcRatio(r, k){
+  const prev = tsmcSorted().filter(x=>x.date<r.date && x[k]>0).slice(0,7);
+  if(!prev.length || !(r[k]>0)) return '—';
+  return Math.round(r[k] / (prev.reduce((a,x)=>a+x[k],0)/prev.length) * 100) + `%(前${prev.length}日)`;
+}
+function renderTsmc(){
+  const show = v => v ?? '—';
+  return `<div class="card"><h2>記錄台積電量</h2>
+    <div class="field"><label>日期</label><input type="date" id="t_date" value="${todayStr()}"></div>
+    <div class="grid2">${TSMC_FIELDS.map(([k,l])=>`<div class="field"><label>${l}</label><input type="number" step="any" id="t_${k}"></div>`).join('')}</div>
+    <button class="primary-btn" onclick="saveTsmc()">儲存</button>
+    <div class="hint">可以分兩次填：10 點先存估量，收盤後選同一天補收盤量。留空的欄位不會蓋掉已存的數字。</div></div>
+  ${tsmcSummaryCard()}
+  <div class="card"><h2>每日紀錄</h2>${tsmcSorted().slice(0,30).map(r=>`
+    <div class="kv"><span>${r.date.slice(5)}</span><span class="v">估 ${show(r.est10)}｜收 ${show(r.close)}</span></div>
+    <div class="hint">實際/估量 ${r.est10>0 && r.close>0 ? Math.round(r.close/r.est10*100)+'%' : '—'}｜收盤均量 ${tsmcRatio(r,'close')}｜10點均量 ${tsmcRatio(r,'v10')}<br>
+      漲跌 10點 ${show(r.chg10)}%・收盤 ${show(r.chg)}%・台指 ${show(r.idx)}%${r.other?'<br>其他時段'+r.other:''}</div>
+    <div class="btnrow"><button class="ghost-btn" onclick="analyzeTsmc('${r.id}',this)">🤖 AI 判讀</button><button class="ghost-btn" onclick="delItem('tsmcLog','${r.id}',this)">刪除</button></div>
+    ${r.ai?`<div class="hint" style="white-space:pre-wrap;margin-bottom:10px;">${r.ai.replace(/&/g,'&amp;').replace(/</g,'&lt;')}</div>`:''}`).join('') || '<div class="empty">還沒有紀錄</div>'}</div>`;
+}
+function tsmcSummaryCard(){
+  const list = tsmcSorted();
+  const n = list.filter(r=>r.close>0).length;
+  const last = list.find(r=>r.sum);
+  return `<div class="card"><h2>🤖 AI 綜合判讀</h2>
+    <button class="primary-btn" ${n<5?'disabled style="opacity:.45;"':''} onclick="analyzeTsmcAll(this)">${n<5?`累積中 ${n}/5 天`:'送出數據給 AI 判讀'}</button>
+    <div class="hint">有收盤量的紀錄滿 5 天就能按，一次分析最近 20 天。</div>
+    ${last?`<div class="hint" style="white-space:pre-wrap;margin-top:8px;">資料截至 ${last.date}\n${last.sum.replace(/&/g,'&amp;').replace(/</g,'&lt;')}</div>`:''}</div>`;
+}
+async function analyzeTsmcAll(btn){
+  const key = state.settings.geminiKey;
+  if(!key){ toast('請先到「設定」→「AI」填入 Gemini API Key'); return; }
+  const list = tsmcSorted().slice(0,20);
+  const rows = list.map(x=>({日期:x.date, ...Object.fromEntries(TSMC_FIELDS.map(([k,l])=>[l, x[k]??null])), 收盤均量:tsmcRatio(x,'close'), '10點均量':tsmcRatio(x,'v10')}));
+  btn.disabled = true; btn.textContent = '分析中…';
+  try{
+    const res = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/gemini-3.6-flash:generateContent?key=${key}`, {
+      method:'POST', headers:{'Content-Type':'application/json'},
+      body:JSON.stringify({contents:[{parts:[{text:`你是謹慎的台股量價分析助手。以下是台積電每日紀錄（新到舊，單位張，null 為未記錄）。用繁體中文、300字內說明：1.量能趨勢 2.量價配合（哪幾天放量上漲、放量下跌、量縮） 3.10點估量與實際收盤量的落差 4.接下來要觀察什麼。成交量含買賣雙方，不可只憑量斷定有人護盤；樣本少要直說可信度有限。不給下單指令。資料：${JSON.stringify(rows)}`}]}]})
+    });
+    if(!res.ok) throw new Error('API 錯誤 '+res.status);
+    const j = await res.json();
+    const text = j.candidates?.[0]?.content?.parts?.map(p=>p.text||'').join('');
+    if(!text) throw new Error('沒有取得結果');
+    state.tsmcLog.forEach(x=>delete x.sum);
+    state.tsmcLog.find(x=>x.id===list[0].id).sum = text;
+    markDirty(); render();
+  }catch(e){ toast('分析失敗：'+e.message); btn.disabled=false; btn.textContent='送出數據給 AI 判讀'; }
+}
+function saveTsmc(){
+  const date = document.getElementById('t_date').value;
+  const vals = {};
+  TSMC_FIELDS.forEach(([k])=>{ const v = document.getElementById('t_'+k).value; if(v!=='') vals[k] = Number(v); });
+  if(!date || !Object.keys(vals).length){ toast('請至少填一個數字'); return; }
+  tsmcMigrate();
+  const old = state.tsmcLog.find(x=>x.date===date);
+  if(old) Object.assign(old, vals, {ai:''}); else state.tsmcLog.push({id:uid(), date, ai:'', ...vals});
+  markDirty(); toast('已儲存'); render();
+}
+async function analyzeTsmc(id, btn){
+  const key = state.settings.geminiKey;
+  if(!key){ toast('請先到「設定」→「AI」填入 Gemini API Key'); return; }
+  const r = state.tsmcLog.find(x=>x.id===id);
+  const rows = tsmcSorted().filter(x=>x.date<=r.date).slice(0,10)
+    .map(x=>({日期:x.date, '10點估量':x.est10, '10點累積量':x.v10, '10點漲跌':x.chg10, 收盤量:x.close, 收盤漲跌:x.chg, 台指漲跌:x.idx, 收盤均量:tsmcRatio(x,'close')}));
+  btn.disabled = true; btn.textContent = '分析中…';
+  try{
+    const res = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/gemini-3.6-flash:generateContent?key=${key}`, {
+      method:'POST', headers:{'Content-Type':'application/json'},
+      body:JSON.stringify({contents:[{parts:[{text:`你是謹慎的台股量價分析助手。用繁體中文、200字內分析第一筆：量能強弱、與股價及台指的配合、可能情境、還需要查什麼才能確認。成交量同時包含買賣雙方，不可只憑量斷定有人護盤或指出是誰；資料不足要直說。不給下單指令。資料：${JSON.stringify(rows)}`}]}]})
+    });
+    if(!res.ok) throw new Error('API 錯誤 '+res.status);
+    const j = await res.json();
+    r.ai = j.candidates?.[0]?.content?.parts?.map(p=>p.text||'').join('') || '沒有取得結果';
+    markDirty(); render();
+  }catch(e){ toast('分析失敗：'+e.message); btn.disabled=false; btn.textContent='🤖 AI 判讀'; }
 }
 
 /* ---------------- 日期總表 ---------------- */
@@ -2621,14 +2717,14 @@ function renderSettings(){
   return sectionTabs + body;
 }
 function hasLocalData(){
-  return (state.trades.length + state.simTrades.length + state.stockTrades.length + state.marketData.length +
+  return (state.trades.length + state.simTrades.length + state.tsmcLog.length + state.stockTrades.length + state.marketData.length +
           state.plans.length + state.sentiment.length + state.checklistLog.length +
           state.stockCashLedger.length) > 0;
 }
 function remoteHasData(remoteData){
   if(!remoteData) return false;
   const c = k => (remoteData[k]||[]).length;
-  return (c('trades')+c('simTrades')+c('stockTrades')+c('marketData')+c('plans')+c('sentiment')+c('checklistLog')+c('stockCashLedger')) > 0;
+  return (c('trades')+c('simTrades')+c('tsmcLog')+c('stockTrades')+c('marketData')+c('plans')+c('sentiment')+c('checklistLog')+c('stockCashLedger')) > 0;
 }
 async function saveSettings(){
   state.settings = {
@@ -2738,6 +2834,7 @@ function exportExcel(){
   }));
   XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(toRows(state.trades)), '期貨實單');
   XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(toRows(state.simTrades)), '期貨模擬');
+  XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(tsmcSorted().map(r=>({日期:r.date, ...Object.fromEntries(TSMC_FIELDS.map(([k,l])=>[l, r[k]??''])), AI判讀:r.ai||''}))), '台積電量');
 
   const stockRows = state.stockTrades.map(t=>{
     const exits = getExitLots(t);
