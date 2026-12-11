@@ -212,6 +212,44 @@ window.addEventListener('unhandledrejection', function(e){
 });
 /* ---------------- state ---------------- */
 const LS_KEY = 'tj_state_v1';
+// 純顯示偏好獨立存一個小 key：主資料（含圖片）可能超過 localStorage 配額，
+// 若排序跟主資料綁在同一次寫入，配額不足時排序會跟著存不進去、重新整理就跑掉。
+const PREFS_KEY = 'tj_prefs_v1';
+const PREF_FIELDS = ['tabConfig','theme','mode','appTitle'];
+function readPrefs(){
+  try{
+    const raw = localStorage.getItem(PREFS_KEY);
+    if(!raw) return null;
+    const prefs = JSON.parse(raw);
+    return (prefs && typeof prefs==='object' && !Array.isArray(prefs)) ? prefs : null;
+  }catch(e){ return null; }
+}
+function writePrefsFromSettings(settings){
+  if(!settings) return false;
+  const prefs = {};
+  PREF_FIELDS.forEach(k=>{ if(settings[k]!==undefined) prefs[k]=settings[k]; });
+  // 防呆：settings 偶然被重置成預設時，不要把已保存的排序/主題洗掉
+  const existing = readPrefs();
+  if(existing){
+    if(!(Array.isArray(prefs.tabConfig)&&prefs.tabConfig.length) && Array.isArray(existing.tabConfig)&&existing.tabConfig.length) prefs.tabConfig = existing.tabConfig;
+    ['theme','mode','appTitle'].forEach(k=>{ if(!prefs[k] && existing[k]) prefs[k]=existing[k]; });
+  }
+  try{ localStorage.setItem(PREFS_KEY, JSON.stringify(prefs)); return true; }
+  catch(e){ console.error('偏好儲存失敗', e); return false; }
+}
+// prefs 優先覆蓋 settings；還沒有 prefs 時，把舊 settings 裡的偏好遷移過去。
+function applyPrefsToState(){
+  if(!state || !state.settings) return;
+  const prefs = readPrefs();
+  if(prefs){
+    if(Array.isArray(prefs.tabConfig) && prefs.tabConfig.length) state.settings.tabConfig = prefs.tabConfig;
+    ['theme','mode','appTitle'].forEach(k=>{
+      if(typeof prefs[k]==='string' && prefs[k]) state.settings[k] = prefs[k];
+    });
+  }else if(Array.isArray(state.settings.tabConfig) || state.settings.theme || state.settings.mode || state.settings.appTitle){
+    writePrefsFromSettings(state.settings);
+  }
+}
 const defaultState = () => ({
   meta:{ sha:null, updatedAt:null },
   settings:{ token:'', owner:'', repo:'', path:'data.json', branch:'main',
@@ -250,22 +288,43 @@ let activeTab = 'data';
 let pushTimer = null;
 
 function loadLocal(){
+  let loaded = defaultState();
   try{
     const raw = localStorage.getItem(LS_KEY);
-    if(raw) return {...defaultState(), ...JSON.parse(raw)};
+    if(raw) loaded = {...defaultState(), ...JSON.parse(raw)};
   }catch(e){}
-  return defaultState();
+  if(!loaded.settings) loaded.settings = defaultState().settings;
+  // 先套用獨立偏好（排序/主題），主資料讀不到或太舊也不影響偏好
+  const prefs = readPrefs();
+  if(prefs){
+    if(Array.isArray(prefs.tabConfig) && prefs.tabConfig.length) loaded.settings.tabConfig = prefs.tabConfig;
+    ['theme','mode','appTitle'].forEach(k=>{
+      if(typeof prefs[k]==='string' && prefs[k]) loaded.settings[k] = prefs[k];
+    });
+  }else if(Array.isArray(loaded.settings.tabConfig) || loaded.settings.theme || loaded.settings.mode || loaded.settings.appTitle){
+    // 遷移：舊版偏好只存在 settings 裡，寫一份到獨立 key，之後不受主資料配額影響
+    writePrefsFromSettings(loaded.settings);
+  }
+  return loaded;
 }
 let localStorageFull = false;
+let localFullToastShown = false;
 let sizeWarningShown = false;
 function saveLocal(){
+  // 偏好先寫獨立小 key，主資料寫入失敗（配額不足）也不會遺失排序/主題
+  writePrefsFromSettings(state && state.settings);
   try{
     localStorage.setItem(LS_KEY, JSON.stringify(state));
     localStorageFull = false;
+    localFullToastShown = false;
   }catch(e){
     // 手機本機儲存空間不夠（通常是圖片累積太多），不要讓這個影響到跟 GitHub 的同步
     console.error('本機儲存失敗', e);
     localStorageFull = true;
+    if(!localFullToastShown){
+      localFullToastShown = true;
+      try{ toast('本機儲存空間已滿，主資料本機備份存不進去（排序/主題已另外保存）。建議到「設定 → 備份」壓縮舊圖片。', 6000); }catch(_){}
+    }
   }
 }
 function uid(){ return Date.now().toString(36)+Math.random().toString(36).slice(2,7); }
@@ -281,7 +340,10 @@ function markDirty(){
 // 裝置本機顯示偏好（分頁排序/顯示、主題色、深淺色、App 名稱）只存本機，
 // 不同步雲端、不改 meta.updatedAt，避免每次調整就上傳整個資料檔。
 function saveLocalPref(){
+  // 先寫獨立偏好 key（體積小），再存主資料；主資料配額不足也不影響偏好
+  const ok = writePrefsFromSettings(state.settings);
   saveLocal();
+  if(!ok) toast('偏好儲存失敗，請檢查瀏覽器儲存空間', 4000);
   render();
 }
 
@@ -485,6 +547,7 @@ async function pushToGithub(retrying){
           const keepSettings = state.settings;
           const merged = mergeStateForConflict(state, remote.data);
           state = { ...defaultState(), ...merged, settings: keepSettings, meta:{ sha: remote.sha, updatedAt: new Date().toISOString() } };
+          applyPrefsToState(); // 雲端合併後重新套用本機偏好，排序不被洗掉
           saveLocal();
           render();
           await pushToGithub(true);
@@ -507,6 +570,7 @@ async function pullFromGithub(silent){
     if(remote && remote.data){
       const keepSettings = state.settings;
       state = { ...defaultState(), ...remote.data, settings: keepSettings, meta:{ sha: remote.sha, updatedAt: remote.data.meta?.updatedAt||null } };
+      applyPrefsToState(); // 雲端讀取後重新套用本機偏好，排序不被洗掉
       saveLocal();
       setSyncStatus('ok', '已從雲端讀取');
       render();
@@ -523,18 +587,19 @@ async function pullFromGithub(silent){
 }
 
 /* ---------------- render root ---------------- */
+// 預設順序依使用者習慣排列；使用者自訂排序存在 tj_prefs_v1，優先於此預設
 const ALL_TABS = [
+  {id:'log', label:'期貨實單'},
+  {id:'sim', label:'期貨模擬'},
+  {id:'tsmc', label:'台積電量'},
+  {id:'calendar', label:'📅日期總表'},
+  {id:'stock', label:'股票紀錄'},
+  {id:'stockAnalysis', label:'股票分析'},
   {id:'data', label:'數據'},
   {id:'sentiment', label:'市場情緒'},
   {id:'plan', label:'盤前記錄'},
   {id:'futuresAnalysis', label:'期貨分析'},
   {id:'confirm', label:'交易前確認'},
-  {id:'log', label:'期貨實單'},
-  {id:'tsmc', label:'台積電量'},
-  {id:'sim', label:'期貨模擬'},
-  {id:'calendar', label:'📅日期總表'},
-  {id:'stock', label:'股票紀錄'},
-  {id:'stockAnalysis', label:'股票分析'},
   {id:'cash', label:'💰資金管理'},
   {id:'dividend', label:'📈存股目標'},
   {id:'analytics', label:'📊損益總覽'},
@@ -3151,7 +3216,8 @@ function renderSettings(){
     </div>
     <div class="card">
       <h2>📑 分頁顯示與排序</h2>
-      <div class="hint">關閉不常用的分頁、用上下箭頭調整順序，這是裝置本機的顯示偏好。</div>
+      <div class="hint">關閉不常用的分頁、用上下箭頭調整順序，這是裝置本機的顯示偏好，已獨立保存，不會因資料太大而遺失。</div>
+      ${localStorageFull? `<div class="hint" style="color:var(--red);border:1px solid var(--red);border-radius:8px;padding:8px;margin-top:8px;">⚠️ 本機儲存空間已滿（通常是圖片累積太多），主資料的本機備份存不進去，但分頁排序/主題已另外保存、不受影響，雲端同步也不受影響。建議到「設定 → 備份」按「壓縮舊圖片」釋放空間。</div>`:''}
       ${tabCfg.map((c,i)=>`
         <div class="checklist-item">
           <span class="txt">${tabMap[c.id]?.label || c.id}</span>
@@ -3182,7 +3248,7 @@ function renderSettings(){
     body = `
     <div class="card">
       <h2>GitHub 雲端同步</h2>
-      ${localStorageFull? `<div class="hint" style="color:var(--red);border:1px solid var(--red);border-radius:8px;padding:8px;">⚠️ 這台裝置的手機/瀏覽器本機儲存空間已滿（通常是圖片累積太多），本機備份暫時存不進去，但不影響跟 GitHub 雲端的同步——雲端才是真正的資料來源。建議之後筆記/規劃/複盤少放一點圖片，或到「備份」分頁把舊資料匯出後，用「清空所有資料」清一下本機再重新從雲端讀取。</div>`:''}
+      ${localStorageFull? `<div class="hint" style="color:var(--red);border:1px solid var(--red);border-radius:8px;padding:8px;">⚠️ 這台裝置的手機/瀏覽器本機儲存空間已滿（通常是圖片累積太多），本機備份暫時存不進去，但不影響跟 GitHub 雲端的同步——雲端才是真正的資料來源。分頁排序/主題已另外保存、不受影響。建議到「備份」分頁按「壓縮舊圖片」釋放空間（壓縮前先匯出 JSON 備份），之後筆記/規劃/複盤也少放一點原圖。</div>`:''}
       <div class="hint">建議建立一個「私有」repo 專門存放資料檔（例如 trading-data），並用只限該 repo 權限的 Fine-grained token。App 本身可以放在另一個公開 repo 上用 GitHub Pages 開啟。</div>
       <div class="field" style="margin-top:12px;"><label>Personal Access Token</label><input type="text" id="g_token" value="${s.token}" placeholder="github_pat_xxx"></div>
       <div class="grid2">
