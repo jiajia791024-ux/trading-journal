@@ -278,6 +278,12 @@ function markDirty(){
   scheduleSync();
   render();
 }
+// 裝置本機顯示偏好（分頁排序/顯示、主題色、深淺色、App 名稱）只存本機，
+// 不同步雲端、不改 meta.updatedAt，避免每次調整就上傳整個資料檔。
+function saveLocalPref(){
+  saveLocal();
+  render();
+}
 
 /* ---------------- toast ---------------- */
 function viewImage(src){
@@ -288,11 +294,12 @@ function viewImage(src){
 function closeImageViewer(){
   document.getElementById('imgViewer').style.display = 'none';
 }
-function toast(msg){
+function toast(msg, ms){
   const t = document.getElementById('toast');
+  if(!t) return;
   t.textContent = msg; t.classList.add('show');
   clearTimeout(t._h);
-  t._h = setTimeout(()=>t.classList.remove('show'), 2000);
+  t._h = setTimeout(()=>t.classList.remove('show'), ms || 2000);
 }
 
 /* ---------------- github sync ---------------- */
@@ -355,12 +362,62 @@ async function ghGetViaGitData(){
   return { data: JSON.parse(content), sha: fileEntry.sha };
 }
 
+async function ghPutViaGitData(contentB64, expectedSha){
+  // 大檔案走 Git Data API（blob → tree → commit → update ref），
+  // 避開 Contents API 對大檔案的限制。回傳新檔案的 blob sha，
+  // 與 Contents API 回傳的 json.content.sha 語意一致（state.meta.sha 不變）。
+  const s = state.settings;
+  const headers = { 'Authorization':'token '+s.token, 'Accept':'application/vnd.github+json', 'Content-Type':'application/json' };
+  const api = `https://api.github.com/repos/${s.owner}/${s.repo}`;
+  const branch = s.branch || 'main';
+  const refRes = await fetch(`${api}/git/ref/heads/${encodeURIComponent(branch)}`, { headers });
+  if(refRes.status === 404) return null; // repo 還沒有 commit，交回 Contents API 建立
+  if(!refRes.ok) throw new Error('讀取分支失敗 '+refRes.status);
+  const commitSha = (await refRes.json()).object.sha;
+  const commitRes = await fetch(`${api}/git/commits/${commitSha}`, { headers });
+  if(!commitRes.ok) throw new Error('讀取 commit 失敗 '+commitRes.status);
+  const treeSha = (await commitRes.json()).tree.sha;
+  // 衝突檢查：雲端目前檔案的 blob sha 必須與我們上次同步的 sha 一致，
+  // 否則比照 Contents API 的 sha mismatch，丟出可被 pushToGithub 攔截合併的錯誤。
+  const treeRes = await fetch(`${api}/git/trees/${treeSha}?recursive=1`, { headers });
+  if(!treeRes.ok) throw new Error('讀取檔案列表失敗 '+treeRes.status);
+  const entry = ((await treeRes.json()).tree||[]).find(e=>e.path === s.path);
+  const remoteSha = entry ? entry.sha : null;
+  if(remoteSha !== (expectedSha || null)){
+    throw new Error('sha does not match (409): cloud file changed since last sync');
+  }
+  const blobRes = await fetch(`${api}/git/blobs`, { method:'POST', headers,
+    body: JSON.stringify({ content: contentB64, encoding: 'base64' }) });
+  if(!blobRes.ok) throw new Error('寫入失敗 blob '+blobRes.status);
+  const blobSha = (await blobRes.json()).sha;
+  const newTreeRes = await fetch(`${api}/git/trees`, { method:'POST', headers,
+    body: JSON.stringify({ base_tree: treeSha,
+      tree: [{ path: s.path, mode: '100644', type: 'blob', sha: blobSha }] }) });
+  if(!newTreeRes.ok) throw new Error('寫入失敗 tree '+newTreeRes.status);
+  const newTreeSha = (await newTreeRes.json()).sha;
+  const newCommitRes = await fetch(`${api}/git/commits`, { method:'POST', headers,
+    body: JSON.stringify({ message: '同步交易日誌 ' + new Date().toLocaleString('zh-TW'),
+      tree: newTreeSha, parents: [commitSha] }) });
+  if(!newCommitRes.ok) throw new Error('寫入失敗 commit '+newCommitRes.status);
+  const newCommitSha = (await newCommitRes.json()).sha;
+  const updRes = await fetch(`${api}/git/refs/heads/${encodeURIComponent(branch)}`, { method:'PATCH', headers,
+    body: JSON.stringify({ sha: newCommitSha, force: false }) });
+  if(!updRes.ok) throw new Error('寫入失敗 ref '+updRes.status); // 422 = 非 fast-forward，會觸發衝突合併
+  return blobSha;
+}
 async function ghPut(dataObj, sha){
   const s = state.settings;
+  const jsonText = JSON.stringify(dataObj, null, 2);
+  const contentB64 = btoa(unescape(encodeURIComponent(jsonText)));
+  if(jsonText.length > 1024*1024){
+    const blobSha = await ghPutViaGitData(contentB64, sha);
+    if(blobSha) return blobSha;
+    // repo 尚無 commit 時落回下面的 Contents API 建立檔案
+  }
   const url = `https://api.github.com/repos/${s.owner}/${s.repo}/contents/${encodeURIComponent(s.path)}`;
   const body = {
     message: '同步交易日誌 ' + new Date().toLocaleString('zh-TW'),
-    content: btoa(unescape(encodeURIComponent(JSON.stringify(dataObj, null, 2)))),
+    content: contentB64,
     branch: s.branch || 'main'
   };
   if(sha) body.sha = sha;
@@ -413,7 +470,7 @@ async function pushToGithub(retrying){
     const sizeBytes = new Blob([JSON.stringify(payload)]).size;
     if(sizeBytes > 5*1024*1024 && !retrying && !sizeWarningShown){
       sizeWarningShown = true;
-      alert('提醒：你的資料檔已經超過 5MB（主要是筆記/規劃/複盤裡附的圖片），同步可能會變慢或失敗。建議之後圖片盡量壓縮小一點、少放幾張。這次還是會照常嘗試同步。（這個提醒這次開啟網頁只會跳一次）');
+      toast('提醒：資料檔已超過 5MB（主要是圖片），同步可能變慢。可到「設定 → 備份」壓縮舊圖片。', 6000);
     }
     const sha = await ghPut(payload, state.meta.sha);
     state.meta.sha = sha;
@@ -758,7 +815,7 @@ function syncReviewDraft(){
 async function addPlanImages(input){
   syncPlanDraft(); syncUpLevels(); syncDownLevels();
   const files = [...input.files];
-  for(const f of files){ planImages.push(await fileToBase64(f)); }
+  for(const f of files){ planImages.push(await fileToCompressedBase64(f)); }
   input.value = '';
   render();
 }
@@ -770,7 +827,7 @@ function removePlanImage(idx){
 async function addReviewImages(input){
   syncReviewDraft();
   const files = [...input.files];
-  for(const f of files){ reviewImages.push(await fileToBase64(f)); }
+  for(const f of files){ reviewImages.push(await fileToCompressedBase64(f)); }
   input.value = '';
   render();
 }
@@ -982,6 +1039,43 @@ function fileToBase64(file){
     r.onerror = reject;
     r.readAsDataURL(file);
   });
+}
+/* 存入資料檔的圖片壓縮：最長邊 1280px、JPEG 0.75。
+   AI 讀圖（OCR / Gemini）不走這裡，維持原圖避免辨識變差。
+   任何失敗都 fallback 回原圖，不讓上傳壞掉。 */
+const IMG_MAX_EDGE = 1280;
+const IMG_JPEG_QUALITY = 0.75;
+const IMG_SKIP_BYTES = 300*1024; // 原圖已小於約 300KB 且尺寸不大就不壓
+function compressDataUrl(dataUrl){
+  return new Promise(resolve=>{
+    try{
+      const img = new Image();
+      img.onload = ()=>{
+        try{
+          const w = img.naturalWidth, h = img.naturalHeight;
+          if(!w || !h) return resolve(dataUrl);
+          const scale = Math.min(1, IMG_MAX_EDGE/Math.max(w,h));
+          // data URL 長度約為原始位元組的 4/3
+          if(scale >= 1 && dataUrl.length < IMG_SKIP_BYTES*4/3) return resolve(dataUrl);
+          const canvas = document.createElement('canvas');
+          canvas.width = Math.max(1, Math.round(w*scale));
+          canvas.height = Math.max(1, Math.round(h*scale));
+          const ctx = canvas.getContext('2d');
+          ctx.fillStyle = '#ffffff'; // JPEG 無透明，先鋪白底避免透明處變黑
+          ctx.fillRect(0, 0, canvas.width, canvas.height);
+          ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+          const out = canvas.toDataURL('image/jpeg', IMG_JPEG_QUALITY);
+          resolve(out && out.length < dataUrl.length ? out : dataUrl);
+        }catch(e){ resolve(dataUrl); }
+      };
+      img.onerror = ()=>resolve(dataUrl);
+      img.src = dataUrl;
+    }catch(e){ resolve(dataUrl); }
+  });
+}
+async function fileToCompressedBase64(file){
+  const raw = await fileToBase64(file);
+  try{ return await compressDataUrl(raw); }catch(e){ return raw; }
 }
 
 /* ---------------- AI 深度分析（Gemini）---------------- */
@@ -2490,7 +2584,7 @@ async function addNoteImages(input){
   syncNoteDraft();
   const files = [...input.files];
   for(const f of files){
-    const dataUrl = await fileToBase64(f);
+    const dataUrl = await fileToCompressedBase64(f);
     editingNoteImages.push(dataUrl);
   }
   input.value = '';
@@ -2639,7 +2733,7 @@ function toggleTabVisible(id){
   let cfg = getTabConfigFull();
   cfg = cfg.map(c=> c.id===id ? {...c, visible: c.visible===false} : c);
   state.settings.tabConfig = cfg;
-  markDirty();
+  saveLocalPref();
 }
 function moveTab(id, dir){
   let cfg = getTabConfigFull();
@@ -2648,7 +2742,7 @@ function moveTab(id, dir){
   if(newIdx<0 || newIdx>=cfg.length) return;
   [cfg[idx], cfg[newIdx]] = [cfg[newIdx], cfg[idx]];
   state.settings.tabConfig = cfg;
-  markDirty();
+  saveLocalPref();
 }
 let settingsSection = 'general';
 function setSettingsSection(sec){ settingsSection = sec; render(); }
@@ -2780,6 +2874,14 @@ function renderSettings(){
         <button class="ghost-btn" onclick="exportJson()">匯出 JSON</button>
         <button class="ghost-btn danger-btn" onclick="clearAll()">清空所有資料</button>
       </div>
+    </div>
+    <div class="card">
+      <h2>🗜️ 壓縮舊圖片</h2>
+      <div class="hint">目前資料檔約 ${dataFileSizeMB()} MB。筆記/規劃/複盤裡的舊圖片如果是原圖存入，資料檔會很大、同步變慢。按下面按鈕會把所有舊圖片壓到最長邊 1280px（畫面看起來幾乎沒差），完成後自動同步一次。建議先按上面「匯出 JSON」備份再壓縮。</div>
+      <div class="btnrow" style="margin-top:10px;">
+        <button class="ghost-btn" id="compressOldBtn" onclick="compressOldImages(this)">壓縮舊圖片</button>
+      </div>
+      <div class="hint" id="compressOldStatus" style="margin-top:8px;">${compressOldResult}</div>
     </div>`;
   }
   return sectionTabs + body;
@@ -2830,7 +2932,7 @@ async function saveSettings(){
 }
 function saveAppTitle(){
   state.settings.appTitle = document.getElementById('g_apptitle').value.trim() || '台指交易日誌';
-  markDirty();
+  saveLocalPref();
   toast('名稱已儲存');
 }
 function saveGeminiKey(){
@@ -2937,6 +3039,71 @@ function exportExcel(){
 
   XLSX.writeFile(wb, `交易日誌_${todayStr()}.xlsx`);
   toast('已匯出 Excel');
+}
+/* ---------------- 壓縮舊圖片 ---------------- */
+let compressOldResult = '';
+function dataFileSizeBytes(){
+  const payload = { ...state };
+  delete payload.settings;
+  return new Blob([JSON.stringify(payload)]).size;
+}
+function dataFileSizeMB(){
+  return (dataFileSizeBytes()/1024/1024).toFixed(2);
+}
+// 遞迴找出 state 裡所有 data:image/ 字串的位置（跳過 settings/meta，避免碰到 token 等設定）
+function collectImageRefs(root){
+  const refs = [];
+  const seen = new WeakSet();
+  (function walk(node){
+    if(!node || typeof node !== 'object' || seen.has(node)) return;
+    seen.add(node);
+    Object.keys(node).forEach(key=>{
+      if(node === root && (key === 'settings' || key === 'meta')) return;
+      const val = node[key];
+      if(typeof val === 'string'){
+        if(val.startsWith('data:image/')) refs.push({ parent: node, key, value: val });
+      } else if(val && typeof val === 'object'){
+        walk(val);
+      }
+    });
+  })(root);
+  return refs;
+}
+async function compressOldImages(btn){
+  if(!confirm('壓縮前建議先按「匯出 JSON」備份一份。\n\n確定要壓縮所有舊圖片嗎？壓縮後會自動同步一次到雲端。')) return;
+  const beforeBytes = dataFileSizeBytes();
+  const refs = collectImageRefs(state);
+  if(!refs.length){
+    compressOldResult = '沒有找到可壓縮的圖片。';
+    render();
+    return;
+  }
+  if(btn){ btn.disabled = true; btn.textContent = '壓縮中…'; }
+  const statusEl = document.getElementById('compressOldStatus');
+  let changed = 0;
+  for(let i=0;i<refs.length;i++){
+    if(statusEl) statusEl.textContent = `壓縮中… ${i+1}/${refs.length} 張`;
+    const ref = refs[i];
+    try{
+      const out = await compressDataUrl(ref.value);
+      if(out && out.length < ref.value.length){
+        ref.parent[ref.key] = out;
+        changed++;
+      }
+    }catch(e){ /* 單張失敗就跳過，保留原圖 */ }
+    if(i % 3 === 2) await new Promise(r=>setTimeout(r,0)); // 讓畫面有機會更新進度
+  }
+  const afterBytes = dataFileSizeBytes();
+  const fmt = b => (b/1024/1024).toFixed(2)+' MB';
+  compressOldResult = changed
+    ? `完成：共 ${refs.length} 張圖片，壓縮了 ${changed} 張，資料檔 ${fmt(beforeBytes)} → ${fmt(afterBytes)}，正在同步…`
+    : `完成：共 ${refs.length} 張圖片，都已經夠小，不需要壓縮（資料檔 ${fmt(afterBytes)}）。`;
+  if(changed){
+    markDirty(); // 只在真的有變小時同步一次（render 後結果文字保留在 compressOldResult）
+    toast(`已壓縮 ${changed} 張圖片，資料檔 ${fmt(beforeBytes)} → ${fmt(afterBytes)}`, 5000);
+  } else {
+    render();
+  }
 }
 function exportJson(){
   const blob = new Blob([JSON.stringify(state,null,2)], {type:'application/json'});
@@ -3076,7 +3243,7 @@ function applyTheme(key){
 function setTheme(key){
   state.settings.theme = key;
   applyTheme(key);
-  markDirty();
+  saveLocalPref();
 }
 function applyMode(mode){
   document.body.classList.toggle('light', mode==='light');
@@ -3084,7 +3251,7 @@ function applyMode(mode){
 function setMode(mode){
   state.settings.mode = mode;
   applyMode(mode);
-  markDirty();
+  saveLocalPref();
 }
 
 /* ---------------- 期貨分析 / 股票分析（新增分頁） ---------------- */
