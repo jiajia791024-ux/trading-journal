@@ -186,6 +186,125 @@
   .sa-box{background:var(--card2);border-radius:12px;padding:13px;}
   .sa-box .l{font-size:12px;color:var(--sub);}
   .sa-box .v{font-family:var(--mono);font-size:20px;font-weight:800;margin-top:4px;}
+
+  /* ===== 馬卡龍主題（手帳貼紙 / 日系文具 / 扭蛋遊戲） ===== */
+  .macaron-picker{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-top:10px;}
+  @media(max-width:420px){.macaron-picker{grid-template-columns:1fr;}}
+  .macaron-opt{border:2px solid var(--line);border-radius:14px;padding:12px;cursor:pointer;background:var(--card2);}
+  .macaron-opt.on{border-color:var(--gold);box-shadow:0 0 0 2px color-mix(in srgb, var(--gold) 35%, transparent);}
+  .macaron-opt .nm{font-weight:800;font-size:14px;margin:8px 0 3px;}
+  .macaron-opt .ds{font-size:12px;color:var(--sub);line-height:1.5;}
+  .macaron-sw{display:flex;gap:5px;}
+  .macaron-sw i{width:22px;height:22px;border-radius:50%;display:block;border:2px solid #fff;box-shadow:0 1px 4px rgba(0,0,0,.18);}
+
+  body[data-macaron-theme="scrapbook"],body[data-macaron-theme="stationery"],body[data-macaron-theme="game"]{
+    font-family:"PingFang TC","Microsoft JhengHei","Noto Sans TC",-apple-system,sans-serif;
+  }
+  body[data-macaron-theme="scrapbook"]{
+    --bg:#fff5f9;--card:#fffdfb;--card2:#ffe9f1;--line:#eec9d8;--text:#5a4356;--sub:#9a7d92;
+    --gold:#e56b96;--gold-dim:#ffe3ec;--red:#d92d4b;--red-dim:#ffe0e6;--green:#159a68;--green-dim:#d9f6ec;--cyan:#2f9db8;
+    background-color:var(--bg);
+    background-image:linear-gradient(#f6dfe8 1px,transparent 1px),linear-gradient(90deg,#f6dfe8 1px,transparent 1px);
+    background-size:24px 24px;
+  }
+  body[data-macaron-theme="stationery"]{
+    --bg:#f7f4ec;--card:#fffdf8;--card2:#eef2f0;--line:#ddd8cc;--text:#3d3340;--sub:#857d8c;
+    --gold:#7c6aae;--gold-dim:#efeaf7;--red:#cf3f4e;--red-dim:#fbe7e9;--green:#22875e;--green-dim:#e2f2e9;--cyan:#4a90b8;
+    background-color:var(--bg);
+    background-image:radial-gradient(#e3ddcf 1px,transparent 1.4px);
+    background-size:18px 18px;
+  }
+  body[data-macaron-theme="game"]{
+    --bg:#fff6df;--card:#ffffff;--card2:#ffeef6;--line:#3a3350;--text:#3a3350;--sub:#6f6890;
+    --gold:#ff7fae;--gold-dim:#ffe3ec;--red:#e83a5c;--red-dim:#ffe0e8;--green:#0da678;--green-dim:#d9f6ec;--cyan:#0098c7;
+    background-color:var(--bg);
+    background-image:radial-gradient(#ffd9e6 2.2px,transparent 2.8px),radial-gradient(#c9f0e2 2.2px,transparent 2.8px);
+    background-size:34px 34px;background-position:0 0,17px 17px;
+  }
+  /* 共通：淺底可讀性 */
+  body[data-macaron-theme] header{background:color-mix(in srgb, var(--bg) 92%, transparent);backdrop-filter:blur(6px);}
+  body[data-macaron-theme] input::placeholder,body[data-macaron-theme] textarea::placeholder{color:#b3a3ad;}
+  body[data-macaron-theme] .fa-level.res .p{color:#d97a1f;}
+  body[data-macaron-theme] .fa-level.res .fa-strength i.on{background:#f2a65a;}
+  body[data-macaron-theme] .fa-spotrow{background:#4a3f57;color:#fff;}
+  body[data-macaron-theme] .toast{background:var(--text);color:#fff;border:none;box-shadow:0 6px 18px rgba(0,0,0,.22);}
+  body[data-macaron-theme] .mon-alert.warn{color:#9a6a00;}
+
+  /* --- 手帳貼紙 --- */
+  body[data-macaron-theme="scrapbook"] header{border-bottom:2px dashed var(--line);}
+  body[data-macaron-theme="scrapbook"] .headrow h1{background:#ffe29a;padding:5px 14px;border-radius:4px;transform:rotate(-1.2deg);box-shadow:0 2px 6px rgba(229,107,150,.25);color:#7a2c4e;}
+  body[data-macaron-theme="scrapbook"] nav{gap:7px;padding:4px 2px 10px;}
+  body[data-macaron-theme="scrapbook"] .tab{background:#fff;border:1.5px dashed #e8a9c3;border-radius:12px 12px 5px 5px;padding:7px 13px;color:#8a4a66;transform:rotate(-1deg);}
+  body[data-macaron-theme="scrapbook"] .tab:nth-child(even){transform:rotate(1deg);}
+  body[data-macaron-theme="scrapbook"] .tab.active{background:var(--gold);border:1.5px solid var(--gold);color:#fff;font-weight:800;box-shadow:0 3px 8px rgba(229,107,150,.4);}
+  body[data-macaron-theme="scrapbook"] #tabOverflowPanel .tab{border-radius:999px;}
+  body[data-macaron-theme="scrapbook"] .card{border:1.5px dashed #e8a9c3;border-radius:20px;box-shadow:0 5px 16px rgba(229,107,150,.13);position:relative;}
+  body[data-macaron-theme="scrapbook"] .card h2{color:#b04a72;font-size:15px;}
+  body[data-macaron-theme="scrapbook"] .card h2::before{content:"";display:inline-block;width:34px;height:11px;background:rgba(255,226,154,.85);border-radius:2px;margin-right:8px;transform:rotate(-3deg);vertical-align:middle;}
+  body[data-macaron-theme="scrapbook"] input[type=text],body[data-macaron-theme="scrapbook"] input[type=number],body[data-macaron-theme="scrapbook"] input[type=date],body[data-macaron-theme="scrapbook"] input[type=time],body[data-macaron-theme="scrapbook"] textarea,body[data-macaron-theme="scrapbook"] select{background:#fff8fb;border:1.5px dashed #e8a9c3;border-radius:14px;}
+  body[data-macaron-theme="scrapbook"] .chip{background:#fff;border:1.5px dashed #e8a9c3;color:#8a4a66;}
+  body[data-macaron-theme="scrapbook"] .chip.gold-on{background:var(--gold);color:#fff;border-style:solid;}
+  body[data-macaron-theme="scrapbook"] .primary-btn{background:var(--gold);color:#fff;border-radius:999px;box-shadow:0 4px 0 #c94f7d;font-weight:800;}
+  body[data-macaron-theme="scrapbook"] .primary-btn:active{transform:translateY(3px);box-shadow:0 1px 0 #c94f7d;}
+  body[data-macaron-theme="scrapbook"] .ghost-btn{background:#fff;border:1.5px dashed #e8a9c3;border-radius:999px;color:#8a4a66;}
+  body[data-macaron-theme="scrapbook"] .entry,body[data-macaron-theme="scrapbook"] .fa-mcard,body[data-macaron-theme="scrapbook"] .fa-scard,body[data-macaron-theme="scrapbook"] .sa-box{border:1.5px dashed #f0c3d4;border-radius:18px;}
+  body[data-macaron-theme="scrapbook"] .pill{border-radius:999px;border:1px dashed #e8a9c3;}
+  body[data-macaron-theme="scrapbook"] .subtab{background:#ffe9f1;border-radius:999px;}
+  body[data-macaron-theme="scrapbook"] .subtab.on{background:var(--gold);color:#fff;font-weight:800;}
+  body[data-macaron-theme="scrapbook"] .fa-verdict{border:2px dashed var(--gold);border-radius:18px;background:#fff8d6;transform:rotate(-.6deg);}
+  body[data-macaron-theme="scrapbook"] .cal-d{border-style:dashed;border-radius:10px;background:#fff;}
+
+  /* --- 日系文具 --- */
+  body[data-macaron-theme="stationery"] header{border-bottom:3px double #c9c2b2;}
+  body[data-macaron-theme="stationery"] .headrow h1{font-size:19px;letter-spacing:3px;font-weight:800;}
+  body[data-macaron-theme="stationery"] nav{counter-reset:tjtab;gap:2px;}
+  body[data-macaron-theme="stationery"] .tab{letter-spacing:1.5px;font-size:12px;padding:8px 10px;border-bottom:1px solid transparent;}
+  body[data-macaron-theme="stationery"] .tab::before{counter-increment:tjtab;content:counter(tjtab,decimal-leading-zero) " ";font-family:var(--mono);font-size:10px;color:#b8ae9c;}
+  body[data-macaron-theme="stationery"] .tab.active{color:var(--text);font-weight:800;border-bottom:3px solid var(--gold);}
+  body[data-macaron-theme="stationery"] main{padding:22px 16px;}
+  body[data-macaron-theme="stationery"] .card{border:1px solid var(--line);border-radius:4px;box-shadow:4px 4px 0 #ece7da;padding:22px 20px;}
+  body[data-macaron-theme="stationery"] .card h2{color:var(--text);font-size:13px;letter-spacing:2.5px;border-bottom:1px solid var(--line);padding-bottom:9px;}
+  body[data-macaron-theme="stationery"] input[type=text],body[data-macaron-theme="stationery"] input[type=number],body[data-macaron-theme="stationery"] input[type=date],body[data-macaron-theme="stationery"] input[type=time],body[data-macaron-theme="stationery"] textarea,body[data-macaron-theme="stationery"] select{background:#fff;border:1px solid #cfc9ba;border-radius:3px;}
+  body[data-macaron-theme="stationery"] .chip{background:#fff;border:1px solid #cfc9ba;border-radius:3px;letter-spacing:1px;}
+  body[data-macaron-theme="stationery"] .chip.gold-on{background:var(--gold);color:#fff;border-color:var(--gold);}
+  body[data-macaron-theme="stationery"] .primary-btn{background:var(--text);color:#fff;border-radius:3px;letter-spacing:2px;}
+  body[data-macaron-theme="stationery"] .ghost-btn{background:#fff;border:1px solid #cfc9ba;border-radius:3px;color:var(--text);}
+  body[data-macaron-theme="stationery"] .entry,body[data-macaron-theme="stationery"] .fa-mcard,body[data-macaron-theme="stationery"] .fa-scard,body[data-macaron-theme="stationery"] .sa-box{background:#fff;border:1px solid var(--line);border-radius:4px;}
+  body[data-macaron-theme="stationery"] .pill{border-radius:3px;border:1px solid var(--line);background:#fff;}
+  body[data-macaron-theme="stationery"] .subtab{background:transparent;border:1px solid var(--line);border-radius:3px;letter-spacing:1px;}
+  body[data-macaron-theme="stationery"] .subtab.on{background:var(--gold-dim);color:var(--gold);font-weight:800;}
+  body[data-macaron-theme="stationery"] .fa-verdict{border:1.5px solid var(--text);border-radius:4px;background:#fff;box-shadow:4px 4px 0 var(--gold-dim);}
+  body[data-macaron-theme="stationery"] .cal-d{border-radius:3px;background:#fff;}
+  body[data-macaron-theme="stationery"] .sum th{letter-spacing:1.5px;color:var(--sub);}
+
+  /* --- 扭蛋遊戲 --- */
+  body[data-macaron-theme="game"] header{border-bottom:3px solid var(--text);}
+  body[data-macaron-theme="game"] .headrow h1{background:#ffd93d;border:2.5px solid var(--text);border-radius:999px;padding:6px 16px;box-shadow:0 3px 0 var(--text);font-weight:900;}
+  body[data-macaron-theme="game"] nav{gap:8px;padding:4px 2px 12px;}
+  body[data-macaron-theme="game"] .tab{background:#fff;border:2.5px solid var(--text);border-radius:999px;padding:7px 15px;color:var(--text);font-weight:700;box-shadow:0 3px 0 var(--text);}
+  body[data-macaron-theme="game"] .tab.active{background:#ffd93d;font-weight:900;}
+  body[data-macaron-theme="game"] .tab:active{transform:translateY(2px);box-shadow:0 1px 0 var(--text);}
+  body[data-macaron-theme="game"] #tabOverflowPanel .tab{border-radius:999px;}
+  body[data-macaron-theme="game"] .card{border:2.5px solid var(--text);border-radius:24px;box-shadow:0 5px 0 rgba(58,51,80,.9);}
+  body[data-macaron-theme="game"] .card h2{color:var(--text);font-size:15px;font-weight:900;}
+  body[data-macaron-theme="game"] input[type=text],body[data-macaron-theme="game"] input[type=number],body[data-macaron-theme="game"] input[type=date],body[data-macaron-theme="game"] input[type=time],body[data-macaron-theme="game"] textarea,body[data-macaron-theme="game"] select{background:#fff;border:2.5px solid var(--text);border-radius:16px;font-weight:700;}
+  body[data-macaron-theme="game"] .chip{background:#fff;border:2.5px solid var(--text);color:var(--text);font-weight:700;box-shadow:0 3px 0 var(--text);}
+  body[data-macaron-theme="game"] .chip.gold-on{background:#ffd93d;color:var(--text);}
+  body[data-macaron-theme="game"] .chip.red-on{background:var(--red-dim);}
+  body[data-macaron-theme="game"] .chip.green-on{background:var(--green-dim);}
+  body[data-macaron-theme="game"] .primary-btn{background:var(--gold);color:#fff;border:2.5px solid var(--text);border-radius:999px;box-shadow:0 5px 0 var(--text);font-weight:900;font-size:15px;}
+  body[data-macaron-theme="game"] .primary-btn:active{transform:translateY(4px);box-shadow:0 1px 0 var(--text);}
+  body[data-macaron-theme="game"] .ghost-btn{background:#fff;border:2.5px solid var(--text);border-radius:999px;color:var(--text);font-weight:700;box-shadow:0 3px 0 var(--text);}
+  body[data-macaron-theme="game"] .ghost-btn:active{transform:translateY(2px);box-shadow:0 1px 0 var(--text);}
+  body[data-macaron-theme="game"] .entry,body[data-macaron-theme="game"] .fa-mcard,body[data-macaron-theme="game"] .fa-scard,body[data-macaron-theme="game"] .sa-box{border:2.5px solid var(--text);border-radius:20px;box-shadow:0 4px 0 rgba(58,51,80,.85);}
+  body[data-macaron-theme="game"] .pill{border:2px solid var(--text);border-radius:999px;font-weight:800;background:#fff;}
+  body[data-macaron-theme="game"] .subtab{background:#fff;border:2.5px solid var(--text);border-radius:999px;font-weight:700;color:var(--text);}
+  body[data-macaron-theme="game"] .subtab.on{background:#a8e6cf;color:var(--text);font-weight:900;}
+  body[data-macaron-theme="game"] .fa-verdict{border:2.5px solid var(--text);border-radius:22px;background:#fff;box-shadow:0 5px 0 var(--text);position:relative;}
+  body[data-macaron-theme="game"] .fa-bar{height:14px;border:2px solid var(--text);background:#fff;}
+  body[data-macaron-theme="game"] .cal-d{border:2px solid var(--text);border-radius:12px;background:#fff;}
+  body[data-macaron-theme="game"] .mon-alert{border-width:2.5px;border-radius:18px;}
+
 </style>
 </head>
 <body>
@@ -220,7 +339,8 @@ const LS_KEY = 'tj_state_v1';
 // 純顯示偏好獨立存一個小 key：主資料（含圖片）可能超過 localStorage 配額，
 // 若排序跟主資料綁在同一次寫入，配額不足時排序會跟著存不進去、重新整理就跑掉。
 const PREFS_KEY = 'tj_prefs_v1';
-const PREF_FIELDS = ['tabConfig','theme','mode','appTitle','reviewStartDate'];
+const PREF_FIELDS = ['tabConfig','theme','mode','appTitle','reviewStartDate','macaronTheme'];
+const MACARON_KEYS = ['classic','scrapbook','stationery','game'];
 const REVIEW_DEFAULT_START = '2026-12-12'; // 使用者 2026-12-11 深夜決定重新開始分析；之後以使用者設定為準
 function readPrefs(){
   try{
@@ -240,6 +360,7 @@ function writePrefsFromSettings(settings){
     if(!(Array.isArray(prefs.tabConfig)&&prefs.tabConfig.length) && Array.isArray(existing.tabConfig)&&existing.tabConfig.length) prefs.tabConfig = existing.tabConfig;
     ['theme','mode','appTitle'].forEach(k=>{ if(!prefs[k] && existing[k]) prefs[k]=existing[k]; });
     if(prefs.reviewStartDate===undefined && existing.reviewStartDate!==undefined) prefs.reviewStartDate = existing.reviewStartDate;
+    if(!MACARON_KEYS.includes(prefs.macaronTheme) && MACARON_KEYS.includes(existing.macaronTheme)) prefs.macaronTheme = existing.macaronTheme;
   }
   try{ localStorage.setItem(PREFS_KEY, JSON.stringify(prefs)); return true; }
   catch(e){ console.error('偏好儲存失敗', e); return false; }
@@ -254,16 +375,19 @@ function applyPrefsToState(){
       if(typeof prefs[k]==='string' && prefs[k]) state.settings[k] = prefs[k];
     });
     if(typeof prefs.reviewStartDate==='string') state.settings.reviewStartDate = prefs.reviewStartDate;
+    if(MACARON_KEYS.includes(prefs.macaronTheme)) state.settings.macaronTheme = prefs.macaronTheme;
   }else if(Array.isArray(state.settings.tabConfig) || state.settings.theme || state.settings.mode || state.settings.appTitle){
     writePrefsFromSettings(state.settings);
   }
   if(state.settings.reviewStartDate===undefined) state.settings.reviewStartDate = REVIEW_DEFAULT_START;
+  if(!MACARON_KEYS.includes(state.settings.macaronTheme)) state.settings.macaronTheme = 'classic';
+  if(typeof applyMacaronTheme==='function' && typeof document!=='undefined' && document.body) applyMacaronTheme(state.settings.macaronTheme);
 }
 const defaultState = () => ({
   meta:{ sha:null, updatedAt:null },
   settings:{ token:'', owner:'', repo:'', path:'data.json', branch:'main',
              feePerSide:15, taxPerSide:9, multiplier:10, geminiKey:'', theme:'gold', mode:'dark', appTitle:'台指交易日誌',
-             marginInit:0, marginMaintain:0, futuresGoal:0, futuresCapital:0, tabConfig:null, reviewStartDate:'2026-12-12' },
+             marginInit:0, marginMaintain:0, futuresGoal:0, futuresCapital:0, tabConfig:null, reviewStartDate:'2026-12-12', macaronTheme:'classic' },
   marketData: [],
   sentiment: [],
   plans: [],
@@ -311,11 +435,13 @@ function loadLocal(){
       if(typeof prefs[k]==='string' && prefs[k]) loaded.settings[k] = prefs[k];
     });
     if(typeof prefs.reviewStartDate==='string') loaded.settings.reviewStartDate = prefs.reviewStartDate;
+    if(MACARON_KEYS.includes(prefs.macaronTheme)) loaded.settings.macaronTheme = prefs.macaronTheme;
   }else if(Array.isArray(loaded.settings.tabConfig) || loaded.settings.theme || loaded.settings.mode || loaded.settings.appTitle){
     // 遷移：舊版偏好只存在 settings 裡，寫一份到獨立 key，之後不受主資料配額影響
     writePrefsFromSettings(loaded.settings);
   }
   if(loaded.settings.reviewStartDate===undefined) loaded.settings.reviewStartDate = REVIEW_DEFAULT_START;
+  if(!MACARON_KEYS.includes(loaded.settings.macaronTheme)) loaded.settings.macaronTheme = 'classic';
   return loaded;
 }
 let localStorageFull = false;
@@ -3426,8 +3552,20 @@ function renderSettings(){
         </div>`).join('')}
     </div>
     <div class="card">
+      <h2>🍬 日誌風格</h2>
+      <div class="hint">看心情切換，馬上套用、存在這台裝置。選馬卡龍風格時以該風格為主；切回「經典深色」就恢復下面的底色與主題色設定。</div>
+      <div class="macaron-picker">
+        ${Object.entries(MACARON_THEMES).map(([key,t])=>`
+          <div class="macaron-opt ${(s.macaronTheme||'classic')===key?'on':''}" onclick="setMacaronTheme('${key}')">
+            <div class="macaron-sw">${t.swatches.map(c=>`<i style="background:${c}"></i>`).join('')}</div>
+            <div class="nm">${t.name}${(s.macaronTheme||'classic')===key?' ✓':''}</div>
+            <div class="ds">${t.desc}</div>
+          </div>`).join('')}
+      </div>
+    </div>
+    <div class="card">
       <h2>🎨 版面顏色</h2>
-      <div class="hint">選一個喜歡的主題色，馬上套用（這是裝置本機的顯示偏好，不會跟其他裝置同步）。</div>
+      <div class="hint">經典深色風格專用：選一個喜歡的主題色，馬上套用（裝置本機偏好，不會跟其他裝置同步）。</div>
       <div class="field" style="margin-top:10px;"><label>底色</label>
         <div class="btnrow">
           <div class="chip ${(s.mode||'dark')==='dark'?'gold-on':''}" onclick="setMode('dark')">🌙 深色</div>
@@ -3896,6 +4034,30 @@ function setMode(mode){
   applyMode(mode);
   saveLocalPref();
 }
+/* ---------------- 馬卡龍風格（整體版型） ---------------- */
+const MACARON_THEMES = {
+  scrapbook:  { name:'手帳貼紙風', desc:'格線紙、膠帶標題、貼紙分頁，像手帳拼貼', swatches:['#ffb7cd','#ffe29a','#a8e6cf','#fff5f9'] },
+  stationery: { name:'日系文具風', desc:'雜誌排版、編號導航、大量留白，馬卡龍點綴', swatches:['#c9bfe3','#f3e2ec','#d9f6ec','#f7f4ec'] },
+  game:       { name:'扭蛋遊戲風', desc:'粗描邊道具卡、立體按鈕、鮮明色塊', swatches:['#ff8fb5','#ffd93d','#5fd6ae','#7fd4f2'] },
+  classic:    { name:'經典深色',   desc:'原本的深色金色，底色與主題色在下方調整', swatches:['#0d0f14','#d4a53d','#e05a5a','#4ac98a'] },
+};
+function applyMacaronTheme(key){
+  const k = MACARON_KEYS.includes(key) ? key : 'classic';
+  if(typeof document==='undefined' || !document.body) return;
+  if(k==='classic'){
+    document.body.removeAttribute('data-macaron-theme');
+    applyTheme(state && state.settings ? state.settings.theme : 'gold');
+    applyMode(state && state.settings ? state.settings.mode : 'dark');
+  }else{
+    document.body.setAttribute('data-macaron-theme', k);
+  }
+}
+function setMacaronTheme(key){
+  if(!MACARON_KEYS.includes(key)) return;
+  state.settings.macaronTheme = key;
+  applyMacaronTheme(key);
+  saveLocalPref();
+}
 
 /* ---------------- 期貨分析 / 股票分析（新增分頁） ---------------- */
 const FA_DEFAULT_LEVELS = `39472,日K,日K布林中軌T22
@@ -4261,6 +4423,7 @@ state.trades.forEach(t=>{ if(t.orderType==='下單機') t.orderType='程式單';
 if(!state.futuresProducts || !state.futuresProducts.length) state.futuresProducts = defaultState().futuresProducts;
 applyTheme(state.settings.theme);
 applyMode(state.settings.mode);
+applyMacaronTheme(state.settings.macaronTheme);
 render();
 if(ghConfigured()) pullFromGithub(true);
 </script>
