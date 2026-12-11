@@ -122,6 +122,11 @@
   .subtab{padding:6px 12px;border-radius:8px;font-size:12px;background:var(--card2);color:var(--sub);cursor:pointer;}
   .subtab.on{background:color-mix(in srgb, var(--gold) 18%, transparent);color:var(--gold);}
   .hint{font-size:11px;color:var(--sub);margin-top:4px;line-height:1.5;}
+  .mon-alert{border-radius:10px;padding:10px 12px;font-size:14px;font-weight:700;line-height:1.5;margin:10px 0;}
+  .mon-alert.danger{background:var(--red-dim);color:var(--red);border:1px solid var(--red);}
+  .mon-alert.warn{background:var(--gold-dim);color:var(--gold);border:1px solid var(--gold);}
+  .mon-alert.good{background:var(--green-dim);color:var(--green);border:1px solid var(--green);}
+  .mon-alert.info{background:var(--card);color:var(--sub);border:1px solid var(--line);font-weight:600;}
   a{color:var(--cyan);}
   .cal{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:3px;}
   .cal-w{font-size:11px;color:var(--sub);text-align:center;}
@@ -1421,7 +1426,7 @@ function renderLog(){
   const editing = editingTradeId ? curTrades().find(t=>t.id===editingTradeId) : null;
   const ev = editing || { date:todayStr(), session:'早盤', direction:'多', trend:'', prevState:'', orderType:'',
     productId:(state.futuresProducts&&state.futuresProducts[0]&&state.futuresProducts[0].id)||'', exitDate:'', entryTime:'', exitTime:'',
-    entries:[{price:'',qty:1}], exits:[{price:'',qty:1}], note:'' };
+    entries:[{price:'',qty:1}], exits:[{price:'',qty:1}], note:'', stopPrice:'', targetPrice:'', trailStartPts:'', trailBackPts:'' };
   const chip=(field,val,cur,onClass)=> `<div class="chip ${cur===val?onClass:''}" data-f="${field}" data-v="${val}" onclick="pick(this)">${val}</div>`;
 
   const goal = state.settings.futuresGoal||0;
@@ -1545,6 +1550,15 @@ function renderLog(){
       <div class="field"><label>出場時間（選填）</label><input type="time" id="t_xtime" value="${ev.exitTime||''}"></div>
     </div>
     <div class="hint" style="margin-bottom:10px;">填進出場時間，之後在「交易檢討（K線）」可更精確對照盤中位置。</div>
+    <div class="grid2">
+      <div class="field"><label>預計停損價（選填）</label><input type="number" id="t_stop" value="${ev.stopPrice??''}" placeholder="進場前先定好"></div>
+      <div class="field"><label>目標價／停利（選填）</label><input type="number" id="t_target" value="${ev.targetPrice??''}" placeholder="到價依計畫處理"></div>
+    </div>
+    <div class="grid2">
+      <div class="field"><label>移動停利啟動（獲利幾點，選填）</label><input type="number" id="t_trail_start" value="${ev.trailStartPts??''}" placeholder="例：150"></div>
+      <div class="field"><label>移動停利回檔（幾點出場，選填）</label><input type="number" id="t_trail_back" value="${ev.trailBackPts??''}" placeholder="例：80"></div>
+    </div>
+    <div class="hint" style="margin-bottom:10px;">持倉中會出現在下方「持倉監控」，手動輸入現價即可對照停損／停利／移動停利。這是紀律提醒，依你自己的計畫執行，不是保證獲利。</div>
     <div class="field"><label>備註</label>${noteToolbar('t_note')}<textarea id="t_note" placeholder="這筆的想法、盤中變化…">${escapeHtml(ev.note||'')}</textarea></div>
     <div class="btnrow">
       <button class="primary-btn" style="flex:1;" onclick="saveTrade()">${editing? '更新交易' : '儲存交易'}</button>
@@ -1552,6 +1566,8 @@ function renderLog(){
     </div>
     ` : ''}
   </div>
+
+  ${renderPositionMonitor()}
 
   ${renderReviewCard()}
 
@@ -1649,6 +1665,8 @@ function saveTrade(){
     exits: xin===null ? [] : [{price:xin, qty:xqty||1}],
     exitDate: xin===null ? '' : (g('t_xdate') || g('t_date')),
     entryTime:g('t_etime')||'', exitTime: xin===null ? '' : (g('t_xtime')||''),
+    stopPrice:num(g('t_stop')), targetPrice:num(g('t_target')),
+    trailStartPts:num(g('t_trail_start')), trailBackPts:num(g('t_trail_back')),
     note:g('t_note')
   };
   if(editingTradeId){
@@ -1663,6 +1681,148 @@ function saveTrade(){
   }
 }
 
+
+
+/* ---------------- 持倉監控（停損/停利/移動停利） ----------------
+   現價手動輸入（TradingView 連結後再接即時價）。
+   口徑：浮盈點數分「每口」與「含口數加權」兩種並標明；
+   金額 = 加權點數 × 商品乘數，未扣手續費/稅。
+   移動停利極值 peakPrice 存在交易紀錄，會跟著 state 同步。 */
+let monitorPrice = (()=>{ try{ const v=localStorage.getItem('tj_monitor_price'); return v?Number(v):null; }catch(e){ return null; } })();
+function setMonitorPrice(v){
+  const price = (v===''||v===null||v===undefined) ? null : Number(v);
+  monitorPrice = (price!==null && isFinite(price) && price>0) ? price : null;
+  try{ if(monitorPrice===null) localStorage.removeItem('tj_monitor_price'); else localStorage.setItem('tj_monitor_price', String(monitorPrice)); }catch(e){}
+  // 用現價自動更新各持倉極值（多單最高、空單最低），有變才同步
+  let changed=false;
+  if(monitorPrice!==null){
+    curTrades().filter(isTradeOpen).forEach(t=>{
+      const cur = (t.peakPrice===null||t.peakPrice===undefined||t.peakPrice==='') ? null : Number(t.peakPrice);
+      if(cur===null || (t.direction==='多' ? monitorPrice>cur : monitorPrice<cur)){ t.peakPrice=monitorPrice; changed=true; }
+    });
+  }
+  if(changed) markDirty(); else render();
+}
+function monAvgEntry(t){
+  const q=(t.entries||[]).reduce((s,e)=>s+(e.qty||0),0);
+  if(!q) return {avg:null,qty:0};
+  return {avg:(t.entries||[]).reduce((s,e)=>s+(e.price*e.qty||0),0)/q, qty:q};
+}
+function monNum(v){ return (v===null||v===undefined||v==='') ? null : Number(v); }
+function positionCalc(t, price){
+  const {avg,qty}=monAvgEntry(t);
+  const sign = t.direction==='多' ? 1 : -1;
+  const mult = t.multiplier!==undefined ? t.multiplier : (getProduct(t).multiplier||10);
+  const stop=monNum(t.stopPrice), target=monNum(t.targetPrice);
+  const trailStart=monNum(t.trailStartPts), trailBack=monNum(t.trailBackPts);
+  const peakRaw=monNum(t.peakPrice);
+  const peak = peakRaw!==null ? peakRaw : avg;
+  const out={avg,qty,sign,mult,stop,target,trailStart,trailBack,peak,price:(price===undefined?monitorPrice:price)};
+  if(avg===null || out.price===null || out.price===undefined) return out;
+  const px=out.price;
+  out.pnlPerLot = sign*(px-avg);
+  out.pnlWeighted = out.pnlPerLot*qty;
+  out.pnlAmount = out.pnlWeighted*mult;
+  if(stop!==null){
+    out.distStop = sign*(px-stop);            // >0 尚未碰停損，<=0 已碰
+    out.riskDist = Math.abs(avg-stop);
+    out.stopHit = out.distStop<=0;
+    out.nearStop = !out.stopHit && (out.distStop<30 || (out.riskDist>0 && out.distStop<out.riskDist*0.2));
+  }
+  if(target!==null){
+    out.distTarget = sign*(target-px);        // >0 尚未到目標，<=0 已到
+    out.rewardDist = Math.abs(target-avg);
+    out.targetHit = out.distTarget<=0;
+    out.nearTarget = !out.targetHit && (out.distTarget<30 || (out.rewardDist>0 && out.distTarget<out.rewardDist*0.2));
+  }
+  if(out.riskDist>0 && out.rewardDist!==undefined) out.rr = out.rewardDist/out.riskDist;
+  if(peak!==null){
+    out.peakPnlPerLot = sign*(peak-avg);
+    out.trailActive = trailStart!==null && trailBack!==null && trailStart>0 && trailBack>0 && out.peakPnlPerLot>=trailStart;
+    if(out.trailActive){
+      out.trailPrice = peak - sign*trailBack;
+      out.trailTriggered = sign*(px-out.trailPrice)<=0;
+    }
+  }
+  // laon 目標參考：收紅看高點、收黑看低點，碰到算滿足（僅規劃停利參考，方向仍靠趨勢/其他判斷）
+  const lcHigh=monNum(t.lastCloseHigh), lcLow=monNum(t.lastCloseLow), lcColor=t.lastCloseColor||'';
+  if(lcColor==='紅' && lcHigh!==null){ out.laonRef=lcHigh; out.laonLabel='上一根收紅高點'; out.laonSatisfied = px>=lcHigh; out.laonAligned = t.direction==='多'; }
+  else if(lcColor==='黑' && lcLow!==null){ out.laonRef=lcLow; out.laonLabel='上一根收黑低點'; out.laonSatisfied = px<=lcLow; out.laonAligned = t.direction==='空'; }
+  // 狀態判定（優先序：停損 > 移動停利觸發 > 目標 > 接近停損 > 接近目標 > 移動停利啟動中 > 正常）
+  if(out.stopHit) out.status={level:'danger',text:'已到停損，依計畫出場，不要凹單。'};
+  else if(out.trailTriggered) out.status={level:'danger',text:'已觸發移動停利，依計畫出場，守住獲利。'};
+  else if(out.targetHit) out.status={level:'good',text:'已到目標，依計畫停利，或改用移動停利續抱。'};
+  else if(out.nearStop) out.status={level:'warn',text:'接近停損，先想好出場，不要臨時改計畫。'};
+  else if(out.nearTarget) out.status={level:'warn',text:'接近目標，準備依計畫停利或移動停利。'};
+  else if(out.trailActive) out.status={level:'info',text:'移動停利已啟動，守住移動停利價。'};
+  else out.status={level:'info',text:'正常持倉，依原計畫監控。'};
+  return out;
+}
+function saveMonitorPlan(id){
+  const t=curTrades().find(x=>x.id===id); if(!t) return;
+  const g=f=>{ const el=document.getElementById('mon_'+f+'_'+id); return el?el.value:''; };
+  t.stopPrice=num(g('stop')); t.targetPrice=num(g('target'));
+  t.trailStartPts=num(g('trailStart')); t.trailBackPts=num(g('trailBack'));
+  const peak=num(g('peak')); if(peak!==null) t.peakPrice=peak;
+  t.lastCloseHigh=num(g('lcHigh')); t.lastCloseLow=num(g('lcLow')); t.lastCloseColor=g('lcColor')||'';
+  markDirty(); toast('已儲存持倉計畫');
+}
+function monFmt(v,d=0){ return (v===null||v===undefined||!isFinite(v)) ? '—' : Number(v).toLocaleString('zh-TW',{minimumFractionDigits:d,maximumFractionDigits:d}); }
+function monSigned(v,d=0){ return (v===null||v===undefined||!isFinite(v)) ? '—' : (v>=0?'+':'')+monFmt(v,d); }
+function renderPositionMonitor(){
+  const isSim=logMode==='sim';
+  const open=curTrades().filter(isTradeOpen).sort((a,b)=>b.date.localeCompare(a.date));
+  const head=`<h2>🛡️ 持倉監控（停損／停利／移動停利）${isSim?'（模擬）':'（實單）'}</h2>`;
+  if(!open.length) return `<div class="card">${head}<div class="empty">目前沒有持倉。進場時在上方紀錄填停損／目標，持倉中就會出現在這裡監控。</div></div>`;
+  const cards=open.map(t=>{
+    const c=positionCalc(t);
+    const hasPrice=c.price!==null && c.price!==undefined;
+    const pnlColor=!hasPrice?'var(--sub)':(c.pnlPerLot>0?'var(--red)':c.pnlPerLot<0?'var(--green)':'var(--sub)');
+    const planInput=(field,label,val,ph)=>`<div class="field" style="margin-bottom:6px;"><label>${label}</label><input type="number" id="mon_${field}_${t.id}" value="${val??''}" placeholder="${ph||''}"></div>`;
+    return `<div class="entry">
+      <div class="entry-top">
+        <span>${t.date}${t.entryTime?' '+t.entryTime:''} · ${t.session} <span class="pill">${getProduct(t).name}</span> <span class="pill ${t.direction==='多'?'long':'short'}">${t.direction}</span> ${t.trend?`<span class="pill">${t.trend}</span>`:''}</span>
+        <span style="color:${pnlColor};font-family:var(--mono);font-weight:700;">${hasPrice?monSigned(c.pnlPerLot)+' 點/口':'未輸入現價'}</span>
+      </div>
+      <div class="kv"><span>進場均價 × 口數</span><span class="v">${monFmt(c.avg, c.avg!==null && c.avg%1?2:0)} × ${c.qty} 口</span></div>
+      <div class="grid2" style="align-items:end;">
+        <div class="field" style="margin-bottom:6px;"><label>現價（手動輸入，按 Enter 更新）</label>
+          <input type="number" value="${hasPrice?c.price:''}" placeholder="例：37100" onchange="setMonitorPrice(this.value)"></div>
+        <div class="field" style="margin-bottom:6px;"><label>目前浮盈（含口數加權，未扣費稅）</label>
+          <div style="font-family:var(--mono);font-size:16px;font-weight:700;color:${pnlColor};padding:8px 0;">${hasPrice?monSigned(c.pnlWeighted)+' 點 · '+monSigned(c.pnlAmount)+' 元':'—'}</div></div>
+      </div>
+      ${hasPrice && c.status?`<div class="mon-alert ${c.status.level}">${c.status.text}</div>`:''}
+      ${c.stop!==null?`<div class="kv"><span>停損 ${monFmt(c.stop)}${hasPrice?' · 離停損':''}</span><span class="v" style="color:${c.stopHit?'var(--red)':c.nearStop?'var(--gold)':'inherit'}">${hasPrice?(c.stopHit?'已碰停損':monFmt(c.distStop)+' 點'):'—'}</span></div>`:''}
+      ${c.target!==null?`<div class="kv"><span>目標 ${monFmt(c.target)}${hasPrice?' · 離目標':''}</span><span class="v" style="color:${c.targetHit?'var(--green)':c.nearTarget?'var(--gold)':'inherit'}">${hasPrice?(c.targetHit?'已到目標':monFmt(c.distTarget)+' 點'):'—'}</span></div>`:''}
+      ${c.rr!==undefined?`<div class="kv"><span>風險報酬比（目標距離／停損距離）</span><span class="v">${c.rr.toFixed(2)}（風險 ${monFmt(c.riskDist)} 點／報酬 ${monFmt(c.rewardDist)} 點）</span></div>`:''}
+      ${(c.trailStart!==null && c.trailBack!==null)?`<div class="kv"><span>移動停利（獲利 ${monFmt(c.trailStart)} 點啟動，回檔 ${monFmt(c.trailBack)} 點出場）</span><span class="v">${c.trailActive?('移動停利價 '+monFmt(c.trailPrice)+'，'+(t.direction==='多'?'跌破':'突破')+'就出場'):(hasPrice?('尚未啟動，極值獲利 '+monSigned(c.peakPnlPerLot)+' 點/口'):'尚未啟動')}</span></div>`:''}
+      <div class="kv"><span>持倉極值（${t.direction==='多'?'最高':'最低'}價）</span><span class="v">${monFmt(c.peak)}${hasPrice && c.peakPnlPerLot!==undefined?'（極值浮盈 '+monSigned(c.peakPnlPerLot)+' 點/口）':''}</span></div>
+      ${c.laonRef!==undefined?`<div class="kv"><span>收K目標參考：${c.laonLabel} ${monFmt(c.laonRef)}</span><span class="v" style="color:${c.laonSatisfied?'var(--green)':'inherit'}">${!hasPrice?'—':c.laonSatisfied?'目標已滿足':('還差 '+monFmt(Math.abs(c.laonRef-c.price))+' 點')}${c.laonAligned?'':'（與持倉方向不一致，僅供參考）'}</span></div>`:''}
+      <details style="margin-top:8px;">
+        <summary style="cursor:pointer;color:var(--gold);font-size:13px;">補填／修改計畫（停損、目標、移動停利、收K目標）</summary>
+        <div class="grid2" style="margin-top:8px;">
+          ${planInput('stop','預計停損價',t.stopPrice,'進場前先定好')}
+          ${planInput('target','目標價／停利',t.targetPrice,'到價依計畫處理')}
+          ${planInput('trailStart','移動停利啟動（獲利幾點）',t.trailStartPts,'例：150')}
+          ${planInput('trailBack','移動停利回檔（幾點出場）',t.trailBackPts,'例：80')}
+          ${planInput('peak','持倉極值（'+(t.direction==='多'?'最高':'最低')+'價，可修正）',t.peakPrice,'輸入現價會自動更新')}
+          <div class="field" style="margin-bottom:6px;"><label>上一根收K顏色</label>
+            <select id="mon_lcColor_${t.id}">
+              <option value="" ${!t.lastCloseColor?'selected':''}>未填</option>
+              <option value="紅" ${t.lastCloseColor==='紅'?'selected':''}>收紅（看高點）</option>
+              <option value="黑" ${t.lastCloseColor==='黑'?'selected':''}>收黑（看低點）</option>
+            </select></div>
+          ${planInput('lcHigh','上一根收K高點',t.lastCloseHigh,'收紅目標參考')}
+          ${planInput('lcLow','上一根收K低點',t.lastCloseLow,'收黑目標參考')}
+        </div>
+        <button class="ghost-btn" onclick="saveMonitorPlan('${t.id}')">儲存計畫</button>
+      </details>
+    </div>`;
+  }).join('');
+  return `<div class="card">${head}
+    <div class="hint" style="margin-bottom:10px;">現價目前手動輸入（會記住上次輸入，輸入後自動更新各持倉極值）；TradingView 連結後可再接即時價。點數分每口與含口數加權，金額未扣手續費/稅。這是紀律提醒，依你自己的計畫執行，不是保證獲利或投資建議。</div>
+    ${cards}</div>`;
+}
 
 /* ---------------- 交易檢討（K線） ----------------
    實單/模擬共用，依 logMode 讀 curTrades()。
