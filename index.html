@@ -215,7 +215,8 @@ const LS_KEY = 'tj_state_v1';
 // 純顯示偏好獨立存一個小 key：主資料（含圖片）可能超過 localStorage 配額，
 // 若排序跟主資料綁在同一次寫入，配額不足時排序會跟著存不進去、重新整理就跑掉。
 const PREFS_KEY = 'tj_prefs_v1';
-const PREF_FIELDS = ['tabConfig','theme','mode','appTitle'];
+const PREF_FIELDS = ['tabConfig','theme','mode','appTitle','reviewStartDate'];
+const REVIEW_DEFAULT_START = '2026-12-12'; // 使用者 2026-12-11 深夜決定重新開始分析；之後以使用者設定為準
 function readPrefs(){
   try{
     const raw = localStorage.getItem(PREFS_KEY);
@@ -233,6 +234,7 @@ function writePrefsFromSettings(settings){
   if(existing){
     if(!(Array.isArray(prefs.tabConfig)&&prefs.tabConfig.length) && Array.isArray(existing.tabConfig)&&existing.tabConfig.length) prefs.tabConfig = existing.tabConfig;
     ['theme','mode','appTitle'].forEach(k=>{ if(!prefs[k] && existing[k]) prefs[k]=existing[k]; });
+    if(prefs.reviewStartDate===undefined && existing.reviewStartDate!==undefined) prefs.reviewStartDate = existing.reviewStartDate;
   }
   try{ localStorage.setItem(PREFS_KEY, JSON.stringify(prefs)); return true; }
   catch(e){ console.error('偏好儲存失敗', e); return false; }
@@ -246,15 +248,17 @@ function applyPrefsToState(){
     ['theme','mode','appTitle'].forEach(k=>{
       if(typeof prefs[k]==='string' && prefs[k]) state.settings[k] = prefs[k];
     });
+    if(typeof prefs.reviewStartDate==='string') state.settings.reviewStartDate = prefs.reviewStartDate;
   }else if(Array.isArray(state.settings.tabConfig) || state.settings.theme || state.settings.mode || state.settings.appTitle){
     writePrefsFromSettings(state.settings);
   }
+  if(state.settings.reviewStartDate===undefined) state.settings.reviewStartDate = REVIEW_DEFAULT_START;
 }
 const defaultState = () => ({
   meta:{ sha:null, updatedAt:null },
   settings:{ token:'', owner:'', repo:'', path:'data.json', branch:'main',
              feePerSide:15, taxPerSide:9, multiplier:10, geminiKey:'', theme:'gold', mode:'dark', appTitle:'台指交易日誌',
-             marginInit:0, marginMaintain:0, futuresGoal:0, futuresCapital:0, tabConfig:null },
+             marginInit:0, marginMaintain:0, futuresGoal:0, futuresCapital:0, tabConfig:null, reviewStartDate:'2026-12-12' },
   marketData: [],
   sentiment: [],
   plans: [],
@@ -301,10 +305,12 @@ function loadLocal(){
     ['theme','mode','appTitle'].forEach(k=>{
       if(typeof prefs[k]==='string' && prefs[k]) loaded.settings[k] = prefs[k];
     });
+    if(typeof prefs.reviewStartDate==='string') loaded.settings.reviewStartDate = prefs.reviewStartDate;
   }else if(Array.isArray(loaded.settings.tabConfig) || loaded.settings.theme || loaded.settings.mode || loaded.settings.appTitle){
     // 遷移：舊版偏好只存在 settings 裡，寫一份到獨立 key，之後不受主資料配額影響
     writePrefsFromSettings(loaded.settings);
   }
+  if(loaded.settings.reviewStartDate===undefined) loaded.settings.reviewStartDate = REVIEW_DEFAULT_START;
   return loaded;
 }
 let localStorageFull = false;
@@ -1670,6 +1676,36 @@ const reviewLoaded = {};       // tradeId -> {bars, entryIdx, exitIdx, diagHtml,
 
 function toggleReview(){ reviewOpen = !reviewOpen; render(); }
 function toggleReviewShowAll(){ reviewShowAll = !reviewShowAll; render(); }
+function reviewStartDate(){
+  const v = state && state.settings ? state.settings.reviewStartDate : undefined;
+  return typeof v==='string' ? v : REVIEW_DEFAULT_START;
+}
+function setReviewStartDate(v){
+  state.settings.reviewStartDate = v || '';
+  reviewShowAll = false;
+  saveLocalPref();
+}
+function reviewRestartToday(){ setReviewStartDate(todayStr()); }
+function reviewShowAllRecords(){ setReviewStartDate(''); }
+// 只納入進場日期 >= 起始日的紀錄；起始日為空字串 = 全部。舊紀錄不刪除，只是不統計。
+function reviewFiltered(trades){
+  const start = reviewStartDate();
+  const allClosed = trades.filter(t=>!isTradeOpen(t));
+  const filtered = start ? trades.filter(t=>(t.date||'') >= start) : trades;
+  const filteredClosed = filtered.filter(t=>!isTradeOpen(t));
+  return { start, trades: filtered, oldClosedCount: allClosed.length - filteredClosed.length };
+}
+function reviewStartControls(f){
+  return `<div style="margin:8px 0;padding:10px;border:1px solid var(--line);border-radius:10px;">
+    <div class="field" style="margin-bottom:6px;"><label>分析起始日（實單／模擬共用）</label>
+      <input type="date" value="${f.start}" onchange="setReviewStartDate(this.value)"></div>
+    <div class="btnrow">
+      <button class="ghost-btn" onclick="reviewRestartToday()">從今天重新開始</button>
+      <button class="ghost-btn" onclick="reviewShowAllRecords()">看全部紀錄</button>
+    </div>
+    <div class="hint" style="margin-top:6px;">${f.start ? `只統計 ${f.start} 起（含當天）進場的紀錄（舊紀錄 ${f.oldClosedCount} 筆未納入，紀錄未刪除）。` : '目前統計全部紀錄。'}</div>
+  </div>`;
+}
 
 function reviewAvgPrice(list){
   const qty = (list||[]).reduce((s,e)=>s+(e.qty||0),0);
@@ -1751,14 +1787,17 @@ function reviewGroupTable(title, rows){
 }
 function renderReviewCard(){
   const isSim = logMode==='sim';
-  const st = reviewStats(curTrades());
+  const f = reviewFiltered(curTrades());
+  const st = reviewStats(f.trades);
   const head = `<h2 style="cursor:pointer;margin:0;" onclick="toggleReview()">📊 交易檢討（K線）${isSim?'（模擬）':'（實單）'} <span style="color:var(--gold);font-size:12px;">${reviewOpen?'▲ 收合':'▼ 展開'}</span></h2>`;
-  if(!reviewOpen) return `<div class="card">${head}<div class="hint" style="margin-top:6px;">已平倉 ${st.n} 筆，展開看勝率、賺賠比、分組比較與每筆 K 線進出場位置。</div></div>`;
-  if(!st.n) return `<div class="card">${head}<div class="empty">尚無已平倉紀錄，平倉後這裡會自動分析。</div></div>`;
+  if(!reviewOpen) return `<div class="card">${head}<div class="hint" style="margin-top:6px;">${f.start?`自 ${f.start} 起`:'全部'}已平倉 ${st.n} 筆${f.start&&f.oldClosedCount?`（舊紀錄 ${f.oldClosedCount} 筆未納入）`:''}，展開看勝率、賺賠比、分組比較與每筆 K 線進出場位置。</div></div>`;
+  if(!st.n) return `<div class="card">${head}${reviewStartControls(f)}<div class="empty">${f.start?`重新開始累積中：${f.start} 之後尚無已平倉紀錄。舊紀錄 ${f.oldClosedCount} 筆未納入統計（未刪除），新交易平倉後這裡會自動分析。`:'尚無已平倉紀錄，平倉後這裡會自動分析。'}</div></div>`;
   const closedDesc = [...st.closed].reverse();
   const shown = reviewShowAll ? closedDesc : closedDesc.slice(0,10);
   return `<div class="card">${head}
-    <div class="hint" style="margin:8px 0;">統計口徑：全部已平倉紀錄（不受上方月份篩選影響）；點數已含口數加權（2口賺100點計200點），勝負以點數正負判定，未扣手續費/稅。</div>
+    <div class="hint" style="margin:8px 0;">統計口徑：${f.start?`只統計 ${f.start} 起（含當天）進場的已平倉紀錄，舊紀錄 ${f.oldClosedCount} 筆未納入（未刪除）`:'全部已平倉紀錄'}（不受上方月份篩選影響）；點數已含口數加權（2口賺100點計200點），勝負以點數正負判定，未扣手續費/稅。</div>
+    ${reviewStartControls(f)}
+    ${st.n<5?`<div class="hint" style="margin-bottom:8px;">重新開始累積中：目前只有 ${st.n} 筆，樣本不足，先累積到至少 5 筆再看診斷結論。</div>`:''}
     <div class="grid3">
       <div class="stat"><div class="n">${st.n}</div><div class="l">已平倉筆數</div></div>
       <div class="stat"><div class="n">${Math.round(st.winRate)}%</div><div class="l">勝率</div></div>
@@ -1777,7 +1816,7 @@ function renderReviewCard(){
     <div style="margin-top:12px;"><b style="font-size:13px;">累積淨損益曲線（元，依出場日）</b>
       <canvas id="reviewCurve" style="width:100%;height:180px;display:block;margin-top:6px;"></canvas></div>
     <div style="margin-top:12px;"><b style="font-size:13px;">診斷總結</b>
-      ${reviewSummaryLines(curTrades()).map(l=>`<div class="entry-note" style="margin-top:6px;">• ${escapeHtml(l)}</div>`).join('')}</div>
+      ${reviewSummaryLines(f.trades).map(l=>`<div class="entry-note" style="margin-top:6px;">• ${escapeHtml(l)}</div>`).join('')}</div>
     <div style="margin-top:14px;"><b style="font-size:13px;">每筆檢討（點開看 K 線）</b></div>
     ${shown.map(t=>{
       const p = tradePoints(t);
@@ -1808,9 +1847,9 @@ function reviewSetupCanvas(canvas, cssHeight){
 function drawReviewCurve(){
   const canvas = document.getElementById('reviewCurve');
   if(!canvas || !reviewOpen) return;
-  const st = reviewStats(curTrades());
+  const st = reviewStats(reviewFiltered(curTrades()).trades);
   if(!st.n) return;
-  let cum = 0;
+  let cum = 0; // 累積曲線自起始日重新起算
   const points = st.closed.map(t=>{ cum += tradeNetAmount(t); return {date:tradeExitDate(t), v:cum}; });
   const {ctx,w,h} = reviewSetupCanvas(canvas,180);
   const padL=8,padR=8,padT=22,padB=22;
