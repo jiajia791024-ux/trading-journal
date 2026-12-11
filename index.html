@@ -4099,9 +4099,99 @@ function faState(){
   else state.futuresAnalysis = {...faDefaults(), ...state.futuresAnalysis};
   return state.futuresAnalysis;
 }
+function saCleanList(list, cap){
+  const out=[]; const seen=new Set();
+  (Array.isArray(list)?list:[]).forEach(item=>{
+    if(!item || typeof item!=='object') return;
+    const code=String(item.code||'').trim().toUpperCase().replace(/[^A-Z0-9]/g,'');
+    if(!code || seen.has(code)) return;
+    seen.add(code);
+    out.push({code, name:String(item.name||'').trim()});
+  });
+  return out.slice(0, cap);
+}
 function saState(){
-  if(!state.stockAnalysis || typeof state.stockAnalysis!=='object') state.stockAnalysis = {code:'2454'};
-  return state.stockAnalysis;
+  if(!state.stockAnalysis || typeof state.stockAnalysis!=='object') state.stockAnalysis = {};
+  const sa=state.stockAnalysis;
+  sa.pinned=saCleanList(sa.pinned, 6);
+  const pinnedCodes=new Set(sa.pinned.map(x=>x.code));
+  // 釘選與最近搜尋不重複顯示：已釘選的就不佔最近搜尋名額
+  sa.recent=saCleanList(sa.recent, 99).filter(x=>!pinnedCodes.has(x.code)).slice(0,3);
+  if(!sa.current || typeof sa.current!=='object' || !sa.current.code) sa.current=null;
+  else sa.current={code:String(sa.current.code).trim().toUpperCase().replace(/[^A-Z0-9]/g,''), name:String(sa.current.name||'').trim()};
+  // 輸入框預設帶最近搜尋第一檔；沒有紀錄就留空，不再固定預設某檔
+  sa.code=sa.recent.length ? sa.recent[0].code : '';
+  return sa;
+}
+function saIsPinned(code){ return saState().pinned.some(x=>x.code===code); }
+function saRecordRecent(code, name){
+  const sa=saState();
+  const pinned=sa.pinned.find(x=>x.code===code);
+  if(pinned){ if(name) pinned.name=name; return; }
+  sa.recent=[{code, name:name||''}, ...sa.recent.filter(x=>x.code!==code)].slice(0,3);
+}
+function saTogglePin(code, name){
+  code=String(code||'').trim().toUpperCase().replace(/[^A-Z0-9]/g,'');
+  if(!code) return;
+  const sa=saState();
+  const idx=sa.pinned.findIndex(x=>x.code===code);
+  if(idx>=0){
+    const removed=sa.pinned.splice(idx,1)[0];
+    // 取消釘選後回到最近搜尋最前面，方便再查
+    sa.recent=[{code, name:name||removed.name||''}, ...sa.recent.filter(x=>x.code!==code)].slice(0,3);
+    if(typeof toast==='function') toast('已取消釘選 '+code);
+  }else{
+    if(sa.pinned.length>=6){ if(typeof toast==='function') toast('釘選最多 6 檔，先取消一檔再釘選'); return; }
+    const fromRecent=sa.recent.find(x=>x.code===code);
+    sa.pinned.push({code, name:name||(fromRecent&&fromRecent.name)||''});
+    sa.recent=sa.recent.filter(x=>x.code!==code);
+    if(typeof toast==='function') toast('已釘選 '+code);
+  }
+  sa.code=sa.recent.length ? sa.recent[0].code : '';
+  faSave();
+  saPaintShortcuts();
+  saUpdatePinBtn();
+}
+function saTogglePinCurrent(){
+  const sa=saState();
+  if(!sa.current) return;
+  saTogglePin(sa.current.code, sa.current.name);
+}
+function saUpdatePinBtn(){
+  const btn=document.getElementById('saPinBtn'); if(!btn) return;
+  const sa=saState();
+  if(!sa.current){ btn.style.display='none'; return; }
+  btn.style.display='';
+  btn.textContent=saIsPinned(sa.current.code) ? '📌 已釘選，點此取消釘選' : '📌 釘選這檔';
+}
+function saChipLabel(item){ return faEsc(item.code)+(item.name?' '+faEsc(item.name):''); }
+function saShortcutsHtml(){
+  const sa=saState();
+  if(!sa.pinned.length && !sa.recent.length){
+    return '<div class="hint">查詢後會出現在最近搜尋（最多留 3 檔），常用的股票可以釘選起來。</div>';
+  }
+  let html='';
+  if(sa.pinned.length){
+    html+='<div class="hint" style="margin-bottom:6px;">📌 釘選</div><div class="btnrow" style="margin-bottom:10px;">'
+      +sa.pinned.map(item=>'<span class="chip gold-on" style="display:inline-flex;align-items:center;gap:7px;">'
+        +'<span onclick="saLoad(\''+item.code+'\')" title="查詢 '+faEsc(item.code)+'">'+saChipLabel(item)+'</span>'
+        +'<button type="button" aria-label="取消釘選 '+faEsc(item.code)+'" title="取消釘選" onclick="event.stopPropagation();saTogglePin(\''+item.code+'\')" style="border:none;background:transparent;color:inherit;cursor:pointer;font-size:14px;line-height:1;padding:2px 0 2px 2px;">✕</button>'
+        +'</span>').join('')
+      +'</div>';
+  }
+  if(sa.recent.length){
+    html+='<div class="hint" style="margin-bottom:6px;">最近搜尋</div><div class="btnrow">'
+      +sa.recent.map(item=>'<button type="button" class="chip" onclick="saLoad(\''+item.code+'\')">'+saChipLabel(item)+'</button>').join('')
+      +'</div>';
+  }
+  if(!sa.pinned.length){
+    html+='<div class="hint" style="margin-top:8px;">查到常用股票後，點結果裡的「釘選這檔」就會固定在這裡。</div>';
+  }
+  return html;
+}
+function saPaintShortcuts(){
+  const el=document.getElementById('saShortcuts');
+  if(el) el.innerHTML=saShortcutsHtml();
 }
 function faSave(){ saveLocal(); scheduleSync(); }
 function faFmt(n,d){ d=d||0; return isFinite(n) ? Number(n).toLocaleString('zh-TW',{minimumFractionDigits:d,maximumFractionDigits:d}) : '—'; }
@@ -4316,8 +4406,8 @@ async function saFinmind(dataset, code, start){
 }
 function saMa(arr,n){ if(arr.length<n) return NaN; const s=arr.slice(-n); return s.reduce((a,b)=>a+b,0)/n; }
 async function saLoad(code){
-  code=String(code||'').trim().toUpperCase(); if(!code) return;
-  const sa=saState(); sa.code=code; faSave();
+  code=String(code||'').trim().toUpperCase().replace(/[^A-Z0-9]/g,''); if(!code) return;
+  const sa=saState();
   const box=document.getElementById('saResult'); if(!box) return;
   const input=document.getElementById('saCode'); if(input) input.value=code;
   box.innerHTML='<div class="empty">查詢中…</div>';
@@ -4339,6 +4429,11 @@ async function saLoad(code){
     const support=Math.min(...last20.map(x=>x.min)), resistance=Math.max(...last20.map(x=>x.max));
     const techLabel=(ma5<ma20&&ma20<ma60)?'空頭':(ma5>ma20&&ma20>ma60)?'多頭':'盤整';
     const name=(info[0]&&info[0].stock_name)||'';
+    sa.current={code, name};
+    saRecordRecent(code, name);
+    sa.code=sa.recent.length ? sa.recent[0].code : '';
+    faSave();
+    saPaintShortcuts();
     const market=(info[0]&&info[0].type==='tpex')?'上櫃':'上市';
     const byDate={};
     inst.forEach(r=>{
@@ -4362,6 +4457,7 @@ async function saLoad(code){
       <div class="sa-price">${faFmt(last.close,2)} <span class="${last.spread>=0?'up':'down'}" style="font-size:19px;">${last.spread>=0?'+':''}${faFmt(last.spread,2)} (${faFmt(chgPct,2)}%)</span></div>
       <div class="hint">資料日期 ${last.date} · 來源 FinMind 盤後資料（證交所／櫃買）</div>
       <div style="margin-top:10px;"><span class="pill">技術面 ${techLabel}</span> <span class="pill">籌碼面 ${chipLabel}</span></div>
+      <button type="button" id="saPinBtn" class="ghost-btn" style="width:auto;margin-top:12px;" onclick="saTogglePinCurrent()">${saIsPinned(code)?'📌 已釘選，點此取消釘選':'📌 釘選這檔'}</button>
       <div class="hint" style="margin-top:8px;">標籤判定：技術面依收盤與 5/20/60 日均線排列；籌碼面依近 5 日三大法人買賣超方向。</div>
     </div>
     <div class="card"><h2>技術面</h2><div class="sa-grid">
@@ -4387,6 +4483,7 @@ async function saLoad(code){
       </div>
     </div>`;
   }catch(e){
+    sa.current=null;
     box.innerHTML='<div class="card"><div class="empty">查詢失敗：'+faEsc(e.message)+'。可能是代號錯誤、FinMind 限流，或瀏覽器跨站限制。</div>'
       +'<div style="text-align:center;"><a target="_blank" href="https://tw.stock.yahoo.com/quote/'+faEsc(code)+'">Yahoo 股市 '+faEsc(code)+'</a></div></div>';
   }
@@ -4397,14 +4494,10 @@ function renderStockAnalysis(){
   <div class="card">
     <h2>個股盤後查詢</h2>
     <div class="grid2">
-      <div class="field"><label>股票代號</label><input type="text" id="saCode" value="${faEsc(sa.code||'2454')}" placeholder="例如 2454、3324、2330"></div>
+      <div class="field"><label>股票代號</label><input type="text" id="saCode" value="${faEsc(sa.code||'')}" placeholder="輸入代號，例如 2330" onkeydown="if(event.key==='Enter')saLoad(this.value)"></div>
       <div class="field"><label>&nbsp;</label><button class="primary-btn" onclick="saLoad(document.getElementById('saCode').value)">更新盤後資料</button></div>
     </div>
-    <div class="btnrow">
-      <button class="chip" onclick="saLoad('3324')">3324 雙鴻</button>
-      <button class="chip" onclick="saLoad('2454')">2454 聯發科</button>
-      <button class="chip" onclick="saLoad('2330')">2330 台積電</button>
-    </div>
+    <div id="saShortcuts">${saShortcutsHtml()}</div>
     <div class="hint" style="margin-top:10px;">資料來源 FinMind（證交所／櫃買盤後）。大戶持股比例與新聞事件面尚未自動接，先放查詢連結。</div>
   </div>
   <div id="saResult"><div class="card"><div class="empty">輸入代號後按「更新盤後資料」。</div></div></div>`;
