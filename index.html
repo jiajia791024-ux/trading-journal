@@ -66,7 +66,7 @@
   .grid2{display:grid;grid-template-columns:1fr 1fr;gap:10px;}
   .grid3{display:grid;grid-template-columns:repeat(3,1fr);gap:10px;}
   label{font-size:12px;color:var(--sub);display:block;margin-bottom:4px;}
-  input[type=text],input[type=number],input[type=date],textarea,select{
+  input[type=text],input[type=number],input[type=date],input[type=time],textarea,select{
     width:100%;background:var(--card2);border:1px solid var(--line);border-radius:8px;
     color:var(--text);padding:9px 10px;font-size:14px;font-family:inherit;
   }
@@ -1349,7 +1349,7 @@ function renderLog(){
 
   const editing = editingTradeId ? curTrades().find(t=>t.id===editingTradeId) : null;
   const ev = editing || { date:todayStr(), session:'早盤', direction:'多', trend:'', prevState:'', orderType:'',
-    productId:(state.futuresProducts&&state.futuresProducts[0]&&state.futuresProducts[0].id)||'', exitDate:'',
+    productId:(state.futuresProducts&&state.futuresProducts[0]&&state.futuresProducts[0].id)||'', exitDate:'', entryTime:'', exitTime:'',
     entries:[{price:'',qty:1}], exits:[{price:'',qty:1}], note:'' };
   const chip=(field,val,cur,onClass)=> `<div class="chip ${cur===val?onClass:''}" data-f="${field}" data-v="${val}" onclick="pick(this)">${val}</div>`;
 
@@ -1469,6 +1469,11 @@ function renderLog(){
     <div class="field"><label>出場日期（留空＝同進場日）</label><input type="date" id="t_xdate" value="${ev.exitDate||''}">
       <div class="hint">跨日的單子填上實際平倉日，損益統計會以出場日期計算。</div>
     </div>
+    <div class="grid2">
+      <div class="field"><label>進場時間（選填）</label><input type="time" id="t_etime" value="${ev.entryTime||''}"></div>
+      <div class="field"><label>出場時間（選填）</label><input type="time" id="t_xtime" value="${ev.exitTime||''}"></div>
+    </div>
+    <div class="hint" style="margin-bottom:10px;">填進出場時間，之後在「交易檢討（K線）」可更精確對照盤中位置。</div>
     <div class="field"><label>備註</label>${noteToolbar('t_note')}<textarea id="t_note" placeholder="這筆的想法、盤中變化…">${escapeHtml(ev.note||'')}</textarea></div>
     <div class="btnrow">
       <button class="primary-btn" style="flex:1;" onclick="saveTrade()">${editing? '更新交易' : '儲存交易'}</button>
@@ -1476,6 +1481,8 @@ function renderLog(){
     </div>
     ` : ''}
   </div>
+
+  ${renderReviewCard()}
 
   <div class="card">
     <h2 style="cursor:pointer;" onclick="toggleFuturesBreakdown()">📅 每月/每年損益（期貨） <span style="color:var(--gold);font-size:12px;">${futuresBreakdownOpen?'▲ 收合':'▼ 展開'}</span></h2>
@@ -1508,7 +1515,7 @@ function renderLog(){
       return `
       <div class="entry">
         <div class="entry-top">
-          <span>${t.date}${tradeExitDate(t)!==t.date?`→${tradeExitDate(t)}`:''} · ${t.session} <span class="pill">${getProduct(t).name}</span> <span class="pill ${t.direction==='多'?'long':'short'}">${t.direction}</span> ${t.trend?`<span class="pill">${t.trend}</span>`:''} ${t.orderType?`<span class="pill">${t.orderType}</span>`:''}</span>
+          <span>${t.date}${t.entryTime?' '+t.entryTime:''}${tradeExitDate(t)!==t.date?`→${tradeExitDate(t)}`:''}${t.exitTime?' '+t.exitTime:''} · ${t.session} <span class="pill">${getProduct(t).name}</span> <span class="pill ${t.direction==='多'?'long':'short'}">${t.direction}</span> ${t.trend?`<span class="pill">${t.trend}</span>`:''} ${t.orderType?`<span class="pill">${t.orderType}</span>`:''}</span>
           ${open? `<span style="color:var(--sub);font-family:var(--mono);font-weight:700;">持倉中</span>` :
             `<span style="color:${p>0?'var(--red)':p<0?'var(--green)':'var(--sub)'};font-family:var(--mono);font-weight:700;">${p>=0?'+':''}${Math.round(p)}點</span>`}
         </div>
@@ -1570,6 +1577,7 @@ function saveTrade(){
     entries:[{price:ein, qty:eqty||1}],
     exits: xin===null ? [] : [{price:xin, qty:xqty||1}],
     exitDate: xin===null ? '' : (g('t_xdate') || g('t_date')),
+    entryTime:g('t_etime')||'', exitTime: xin===null ? '' : (g('t_xtime')||''),
     note:g('t_note')
   };
   if(editingTradeId){
@@ -1582,6 +1590,376 @@ function saveTrade(){
 
     markDirty(); toast('已儲存交易');
   }
+}
+
+
+/* ---------------- 交易檢討（K線） ----------------
+   實單/模擬共用，依 logMode 讀 curTrades()。
+   點數口徑：tradePoints() 已含口數加權（2口賺100點計200點），
+   勝負以點數正負判定（未扣手續費/稅），累積曲線用淨損益金額。 */
+let reviewOpen = false;
+let reviewShowAll = false;
+let reviewExpandedId = null;
+const reviewCache = {};        // symbol|start|end -> Promise<rows>
+const reviewLoaded = {};       // tradeId -> {bars, entryIdx, exitIdx, diagHtml, meta}
+
+function toggleReview(){ reviewOpen = !reviewOpen; render(); }
+function toggleReviewShowAll(){ reviewShowAll = !reviewShowAll; render(); }
+
+function reviewAvgPrice(list){
+  const qty = (list||[]).reduce((s,e)=>s+(e.qty||0),0);
+  if(!qty) return null;
+  return (list||[]).reduce((s,e)=>s+(e.price*e.qty||0),0)/qty;
+}
+function reviewHoldDays(t){
+  const a = new Date(t.date+'T00:00:00'), b = new Date(tradeExitDate(t)+'T00:00:00');
+  if(isNaN(a) || isNaN(b)) return 0;
+  return Math.max(0, Math.round((b-a)/86400000));
+}
+function reviewStats(trades){
+  const closed = trades.filter(t=>!isTradeOpen(t))
+    .sort((a,b)=>tradeExitDate(a).localeCompare(tradeExitDate(b)) || (a.date||'').localeCompare(b.date||''));
+  const pts = closed.map(t=>tradePoints(t));
+  const wins = pts.filter(p=>p>0), losses = pts.filter(p=>p<0);
+  const sum = a=>a.reduce((s,v)=>s+v,0);
+  let maxConsecLoss = 0, run = 0;
+  pts.forEach(p=>{ run = p<0 ? run+1 : 0; if(run>maxConsecLoss) maxConsecLoss = run; });
+  return {
+    closed, n: closed.length,
+    winRate: closed.length ? wins.length/closed.length*100 : 0,
+    avgWin: wins.length ? sum(wins)/wins.length : 0,
+    avgLoss: losses.length ? sum(losses)/losses.length : 0,
+    rr: (wins.length && losses.length) ? (sum(wins)/wins.length)/Math.abs(sum(losses)/losses.length) : null,
+    expectancy: closed.length ? sum(pts)/closed.length : 0,
+    profitFactor: losses.length ? sum(wins)/Math.abs(sum(losses)) : null,
+    maxConsecLoss,
+    maxLoss: losses.length ? Math.min(...losses) : 0,
+    totalPts: sum(pts)
+  };
+}
+function reviewGroupRows(trades, keyFn, labels){
+  return labels.map(label=>{
+    const list = trades.filter(t=>keyFn(t)===label);
+    const pts = list.map(t=>tradePoints(t));
+    const total = pts.reduce((s,v)=>s+v,0);
+    return { label, n:list.length,
+      winRate: list.length ? pts.filter(p=>p>0).length/list.length*100 : 0,
+      total, avg: list.length ? total/list.length : 0 };
+  });
+}
+function reviewSummaryLines(trades){
+  const st = reviewStats(trades);
+  if(st.n < 5) return [`已平倉只有 ${st.n} 筆，樣本不足，先累積到至少 5 筆再看診斷結論。`];
+  const lines = [];
+  const closed = st.closed;
+  const groupTotal = (fn,label)=>closed.filter(t=>fn(t)===label).reduce((s,t)=>s+tradePoints(t),0);
+  const groupN = (fn,label)=>closed.filter(t=>fn(t)===label).length;
+  const counterN = groupN(t=>t.trend,'逆勢'), counterPts = groupTotal(t=>t.trend,'逆勢');
+  if(counterN>=3 && counterPts<0) lines.push(`逆勢單 ${counterN} 筆合計 ${Math.round(counterPts)} 點，是虧損來源之一，考慮減少逆勢進場或縮小口數。`);
+  const trendN = groupN(t=>t.trend,'順勢'), trendPts = groupTotal(t=>t.trend,'順勢');
+  if(trendN>=3 && trendPts<0) lines.push(`順勢單 ${trendN} 筆合計 ${Math.round(trendPts)} 點仍為負，問題可能在進場位置太追或出場太晚，逐筆看下方 K 線。`);
+  if(st.avgWin>0 && st.avgLoss<0 && st.avgWin < Math.abs(st.avgLoss))
+    lines.push(`平均賺 ${Math.round(st.avgWin)} 點、平均賠 ${Math.abs(Math.round(st.avgLoss))} 點，賺賠比 ${st.rr?st.rr.toFixed(2):'—'}，賠的比賺的大，注意停損紀律或獲利抱單。`);
+  const winTrades = closed.filter(t=>tradePoints(t)>0), lossTrades = closed.filter(t=>tradePoints(t)<0);
+  if(winTrades.length>=3 && lossTrades.length>=3){
+    const avgHold = a=>a.reduce((s,t)=>s+reviewHoldDays(t),0)/a.length;
+    const wh = avgHold(winTrades), lh = avgHold(lossTrades);
+    if(lh > wh + 0.5) lines.push(`賺錢單平均抱 ${wh.toFixed(1)} 天、虧錢單平均抱 ${lh.toFixed(1)} 天，有賺錢跑太快、虧錢拖太久的傾向。`);
+  }
+  [['多',t=>t.direction],['空',t=>t.direction],['早盤',t=>t.session],['夜盤',t=>t.session],['手動',t=>t.orderType],['程式單',t=>t.orderType]].forEach(([label,fn])=>{
+    const n = groupN(fn,label), total = groupTotal(fn,label);
+    if(n>=5 && total<0) lines.push(`${label} ${n} 筆合計 ${Math.round(total)} 點為負，這一組需要檢討。`);
+  });
+  if(st.maxConsecLoss>=4) lines.push(`最大連續虧損 ${st.maxConsecLoss} 筆，連虧時注意是否情緒加碼或報復性交易。`);
+  if(!lines.length) lines.push('目前數據沒有明顯的單一虧損來源，逐筆展開 K 線看進出場位置是否合理。');
+  return lines;
+}
+function reviewFmtPts(v){ return (v>0?'+':'') + Math.round(v).toLocaleString(); }
+function reviewGroupTable(title, rows){
+  const shown = rows.filter(r=>r.n>0);
+  if(!shown.length) return '';
+  return `<div style="margin-top:10px;"><b style="font-size:13px;">${title}</b>
+  <table class="sum"><tr><th>組別</th><th>筆數</th><th>勝率</th><th>總點數</th><th>平均點數</th></tr>
+  ${shown.map(r=>`<tr><td>${r.label}</td><td>${r.n}</td><td>${Math.round(r.winRate)}%</td>
+    <td style="color:${pnlColor(r.total)}">${reviewFmtPts(r.total)}</td>
+    <td style="color:${pnlColor(r.avg)}">${reviewFmtPts(r.avg)}</td></tr>`).join('')}</table></div>`;
+}
+function renderReviewCard(){
+  const isSim = logMode==='sim';
+  const st = reviewStats(curTrades());
+  const head = `<h2 style="cursor:pointer;margin:0;" onclick="toggleReview()">📊 交易檢討（K線）${isSim?'（模擬）':'（實單）'} <span style="color:var(--gold);font-size:12px;">${reviewOpen?'▲ 收合':'▼ 展開'}</span></h2>`;
+  if(!reviewOpen) return `<div class="card">${head}<div class="hint" style="margin-top:6px;">已平倉 ${st.n} 筆，展開看勝率、賺賠比、分組比較與每筆 K 線進出場位置。</div></div>`;
+  if(!st.n) return `<div class="card">${head}<div class="empty">尚無已平倉紀錄，平倉後這裡會自動分析。</div></div>`;
+  const closedDesc = [...st.closed].reverse();
+  const shown = reviewShowAll ? closedDesc : closedDesc.slice(0,10);
+  return `<div class="card">${head}
+    <div class="hint" style="margin:8px 0;">統計口徑：全部已平倉紀錄（不受上方月份篩選影響）；點數已含口數加權（2口賺100點計200點），勝負以點數正負判定，未扣手續費/稅。</div>
+    <div class="grid3">
+      <div class="stat"><div class="n">${st.n}</div><div class="l">已平倉筆數</div></div>
+      <div class="stat"><div class="n">${Math.round(st.winRate)}%</div><div class="l">勝率</div></div>
+      <div class="stat"><div class="n" style="color:${pnlColor(st.totalPts)}">${reviewFmtPts(st.totalPts)}</div><div class="l">總點數</div></div>
+    </div>
+    <div class="kv" style="margin-top:8px;"><span>平均賺點 / 平均賠點</span><span class="v">${Math.round(st.avgWin)} / ${Math.round(st.avgLoss)} 點</span></div>
+    <div class="kv"><span>賺賠比</span><span class="v">${st.rr===null?'—':st.rr.toFixed(2)}</span></div>
+    <div class="kv"><span>期望值（每筆平均）</span><span class="v" style="color:${pnlColor(st.expectancy)}">${reviewFmtPts(st.expectancy)} 點</span></div>
+    <div class="kv"><span>獲利因子</span><span class="v">${st.profitFactor===null?'—':st.profitFactor.toFixed(2)}</span></div>
+    <div class="kv"><span>最大連續虧損</span><span class="v">${st.maxConsecLoss} 筆</span></div>
+    <div class="kv"><span>最大單筆虧損</span><span class="v" style="color:${pnlColor(st.maxLoss)}">${Math.round(st.maxLoss)} 點</span></div>
+    ${reviewGroupTable('方向', reviewGroupRows(st.closed, t=>t.direction, ['多','空']))}
+    ${reviewGroupTable('順逆勢', reviewGroupRows(st.closed, t=>t.trend, ['順勢','逆勢']))}
+    ${reviewGroupTable('盤別', reviewGroupRows(st.closed, t=>t.session, ['早盤','夜盤']))}
+    ${reviewGroupTable('下單方式', reviewGroupRows(st.closed, t=>t.orderType, ['手動','程式單']))}
+    <div style="margin-top:12px;"><b style="font-size:13px;">累積淨損益曲線（元，依出場日）</b>
+      <canvas id="reviewCurve" style="width:100%;height:180px;display:block;margin-top:6px;"></canvas></div>
+    <div style="margin-top:12px;"><b style="font-size:13px;">診斷總結</b>
+      ${reviewSummaryLines(curTrades()).map(l=>`<div class="entry-note" style="margin-top:6px;">• ${escapeHtml(l)}</div>`).join('')}</div>
+    <div style="margin-top:14px;"><b style="font-size:13px;">每筆檢討（點開看 K 線）</b></div>
+    ${shown.map(t=>{
+      const p = tradePoints(t);
+      const expanded = reviewExpandedId===t.id;
+      const timeTxt = (t.entryTime||'') + (t.exitTime?('→'+t.exitTime):'');
+      return `<div class="entry" style="margin-top:8px;">
+        <div class="entry-top" style="cursor:pointer;" onclick="toggleReviewTrade('${t.id}')">
+          <span>${t.date}${timeTxt?' '+timeTxt:''} · ${t.session||''} <span class="pill ${t.direction==='多'?'long':'short'}">${t.direction}</span>${t.trend?` <span class="pill">${t.trend}</span>`:''} ${closedLots(t)}口</span>
+          <span style="color:${pnlColor(p)};font-family:var(--mono);font-weight:700;">${reviewFmtPts(p)}點 ${expanded?'▲':'▼'}</span>
+        </div>
+        <div class="kv"><span>進 / 出（均價）</span><span class="v">${Math.round(reviewAvgPrice(t.entries)||0).toLocaleString()} → ${Math.round(reviewAvgPrice(t.exits)||0).toLocaleString()}</span></div>
+        ${expanded?`<div id="reviewChart_${t.id}" style="margin-top:8px;"><div class="hint">K 線載入中…</div></div>`:''}
+      </div>`;
+    }).join('')}
+    ${closedDesc.length>10?`<button class="ghost-btn" style="margin-top:8px;" onclick="toggleReviewShowAll()">${reviewShowAll?'只顯示最近 10 筆':`顯示全部 ${closedDesc.length} 筆`}</button>`:''}
+  </div>`;
+}
+function reviewSetupCanvas(canvas, cssHeight){
+  const w = canvas.clientWidth || (canvas.parentElement && canvas.parentElement.clientWidth) || 640;
+  const dpr = (typeof window!=='undefined' && window.devicePixelRatio) || 1;
+  canvas.width = Math.round(w*dpr);
+  canvas.height = Math.round(cssHeight*dpr);
+  canvas.style.height = cssHeight+'px';
+  const ctx = canvas.getContext('2d');
+  ctx.setTransform(dpr,0,0,dpr,0,0);
+  return {ctx, w, h:cssHeight};
+}
+function drawReviewCurve(){
+  const canvas = document.getElementById('reviewCurve');
+  if(!canvas || !reviewOpen) return;
+  const st = reviewStats(curTrades());
+  if(!st.n) return;
+  let cum = 0;
+  const points = st.closed.map(t=>{ cum += tradeNetAmount(t); return {date:tradeExitDate(t), v:cum}; });
+  const {ctx,w,h} = reviewSetupCanvas(canvas,180);
+  const padL=8,padR=8,padT=22,padB=22;
+  const vals = [0,...points.map(p=>p.v)];
+  let min = Math.min(...vals), max = Math.max(...vals);
+  if(min===max){ min-=1; max+=1; }
+  const X = i=> padL + (w-padL-padR) * (points.length===1?0.5:i/(points.length-1));
+  const Y = v=> padT + (h-padT-padB) * (1-(v-min)/(max-min));
+  const cs = getComputedStyle(document.body);
+  const sub = cs.getPropertyValue('--sub').trim()||'#8b90a0';
+  const gold = cs.getPropertyValue('--gold').trim()||'#d4a53d';
+  const line = cs.getPropertyValue('--line').trim()||'#2a2f3b';
+  ctx.strokeStyle=line; ctx.lineWidth=1;
+  ctx.beginPath(); ctx.moveTo(padL,Y(0)); ctx.lineTo(w-padR,Y(0)); ctx.stroke();
+  ctx.strokeStyle=gold; ctx.lineWidth=2; ctx.beginPath();
+  points.forEach((p,i)=>{ i?ctx.lineTo(X(i),Y(p.v)):ctx.moveTo(X(i),Y(p.v)); });
+  ctx.stroke();
+  const maxP = points.reduce((a,p)=>p.v>a.v?p:a,points[0]);
+  const minP = points.reduce((a,p)=>p.v<a.v?p:a,points[0]);
+  ctx.fillStyle=sub; ctx.font='11px sans-serif';
+  ctx.fillText(`最高 ${Math.round(maxP.v).toLocaleString()}（${maxP.date.slice(5)}）`, padL, 14);
+  const minTxt = `最低 ${Math.round(minP.v).toLocaleString()}（${minP.date.slice(5)}）`;
+  ctx.fillText(minTxt, Math.max(padL, w-padR-ctx.measureText(minTxt).width), h-6);
+  ctx.fillText(points[0].date.slice(5), padL, h-6);
+}
+function reviewSymbol(t){
+  const p = getProduct(t);
+  const name = p.name||'';
+  if(name.includes('微')) return {symbol:'TMF', guessed:false};
+  if(name.includes('小')) return {symbol:'MTX', guessed:false};
+  if(name.includes('大')) return {symbol:'TX', guessed:false};
+  const mult = t.multiplier!==undefined ? t.multiplier : p.multiplier;
+  if(mult===200) return {symbol:'TX', guessed:false};
+  if(mult===50) return {symbol:'MTX', guessed:false};
+  if(mult===10) return {symbol:'TMF', guessed:false};
+  return {symbol:'TMF', guessed:true};
+}
+function reviewShiftDate(dateStr, days){
+  const d = new Date(dateStr+'T00:00:00');
+  d.setDate(d.getDate()+days);
+  return localDate(d);
+}
+function reviewFetchDaily(symbol, start, end){
+  const key = `${symbol}|${start}|${end}`;
+  if(reviewCache[key]) return reviewCache[key];
+  const url = `https://api.finmindtrade.com/api/v4/data?dataset=TaiwanFuturesDaily&data_id=${symbol}&start_date=${start}&end_date=${end}`;
+  reviewCache[key] = fetch(url).then(async res=>{
+    if(!res.ok) throw new Error('FinMind 回應 '+res.status);
+    const j = await res.json();
+    if(!j || !Array.isArray(j.data)) throw new Error('FinMind 資料格式異常');
+    return j.data;
+  }).catch(e=>{ delete reviewCache[key]; throw e; });
+  return reviewCache[key];
+}
+function reviewBarsFromRows(rows, session){
+  const byDate = {};
+  rows.filter(r=>r.trading_session===session).forEach(r=>{
+    if(!byDate[r.date] || (r.volume||0) > (byDate[r.date].volume||0)) byDate[r.date] = r;
+  });
+  return Object.values(byDate).sort((a,b)=>a.date.localeCompare(b.date))
+    .map(r=>({date:r.date, open:+r.open, high:+r.max, low:+r.min, close:+r.close, volume:r.volume||0}));
+}
+function reviewDiagnose(t, bars, entryIdx, exitIdx, meta){
+  const entryAvg = reviewAvgPrice(t.entries), exitAvg = reviewAvgPrice(t.exits);
+  const isLong = t.direction==='多';
+  const lines = [];
+  const eb = bars[entryIdx];
+  if(eb && eb.high>eb.low){
+    const pctRaw = Math.round((entryAvg-eb.low)/(eb.high-eb.low)*100);
+    const pct = Math.max(0, Math.min(100, pctRaw));
+    let judge;
+    if(isLong) judge = pct>=80?'靠近當天最高，偏追高':pct>=60?'在當天區間偏高位置進場':pct<=20?'靠近當天最低，低接位置':pct<=40?'在當天區間偏低位置進場':'在當天區間中間進場';
+    else judge = pct<=20?'靠近當天最低，偏追空':pct<=40?'在當天區間偏低位置進場':pct>=80?'靠近當天最高，高空位置':pct>=60?'在當天區間偏高位置進場':'在當天區間中間進場';
+    lines.push(`進場位置：進場均價 ${Math.round(entryAvg).toLocaleString()}，在進場日 K 區間（${Math.round(eb.low).toLocaleString()}～${Math.round(eb.high).toLocaleString()}）的 ${pct}% 位置${pctRaw!==pct?'（進場價在當日區間外，可能盤別日期對應不同）':''}，${judge}。`);
+  }
+  const holdBars = bars.slice(entryIdx, exitIdx+1);
+  if(holdBars.length){
+    const hi = Math.max(...holdBars.map(b=>b.high)), lo = Math.min(...holdBars.map(b=>b.low));
+    const adverse = isLong ? entryAvg-lo : hi-entryAvg;
+    const favorable = isLong ? hi-entryAvg : entryAvg-lo;
+    lines.push(`持倉期間（日K推估）：最大浮虧約 ${Math.max(0,Math.round(adverse))} 點、最大浮盈約 ${Math.max(0,Math.round(favorable))} 點，實際成交點數 ${reviewFmtPts(tradePoints(t))} 點（含口數）。`);
+  }
+  const after = bars.slice(exitIdx+1, exitIdx+6);
+  if(after.length){
+    const hi = Math.max(...after.map(b=>b.high)), lo = Math.min(...after.map(b=>b.low));
+    if(isLong) lines.push(`出場後 ${after.length} 個交易日：最高 ${Math.round(hi).toLocaleString()}（比出場價高 ${Math.round(hi-exitAvg)} 點）、最低 ${Math.round(lo).toLocaleString()}（比出場價低 ${Math.round(exitAvg-lo)} 點）。`);
+    else lines.push(`出場後 ${after.length} 個交易日：最低 ${Math.round(lo).toLocaleString()}（比出場價低 ${Math.round(exitAvg-lo)} 點）、最高 ${Math.round(hi).toLocaleString()}（比出場價高 ${Math.round(hi-exitAvg)} 點）。`);
+  } else {
+    lines.push('出場後尚無足夠日K資料可看後續走勢。');
+  }
+  lines.push(`持倉 ${reviewHoldDays(t)} 天（${t.date}${t.entryTime?' '+t.entryTime:''} → ${tradeExitDate(t)}${t.exitTime?' '+t.exitTime:''}）。`);
+  if(!t.entryTime) lines.push('這筆沒有填進場時間，補填後可更精確對照盤中位置；目前以日K區間判定。');
+  if(meta.fallbackSession) lines.push(`註：${t.session||''}查無對應日K，已改用另一盤別資料，位置判定僅供參考。`);
+  if(meta.guessedSymbol) lines.push(`註：商品無法判斷，K線預設用微台（TMF）。`);
+  return lines;
+}
+function drawReviewKChart(canvas, t, data){
+  const bars = data.bars;
+  if(!bars.length) return;
+  const {ctx,w,h} = reviewSetupCanvas(canvas,260);
+  const padL=4,padR=52,padT=14,padB=24;
+  const plotW = w-padL-padR, plotH = h-padT-padB;
+  const entryAvg = reviewAvgPrice(t.entries), exitAvg = reviewAvgPrice(t.exits);
+  let min = Math.min(...bars.map(b=>b.low), entryAvg, exitAvg);
+  let max = Math.max(...bars.map(b=>b.high), entryAvg, exitAvg);
+  const pad = (max-min)*0.06 || 10; min-=pad; max+=pad;
+  const step = plotW/bars.length;
+  const X = i=> padL + step*(i+0.5);
+  const Y = v=> padT + plotH*(1-(v-min)/(max-min));
+  const cs = getComputedStyle(document.body);
+  const sub = cs.getPropertyValue('--sub').trim()||'#8b90a0';
+  const gold = cs.getPropertyValue('--gold').trim()||'#d4a53d';
+  const red = cs.getPropertyValue('--red').trim()||'#e05a5a';
+  const green = cs.getPropertyValue('--green').trim()||'#4ac98a';
+  const cyan = cs.getPropertyValue('--cyan').trim()||'#5fc7d9';
+  ctx.font='10px sans-serif'; ctx.fillStyle=sub;
+  for(let i=0;i<=4;i++){
+    const v = min+(max-min)*i/4, y = Y(v);
+    ctx.strokeStyle='rgba(128,128,128,.18)'; ctx.lineWidth=1;
+    ctx.beginPath(); ctx.moveTo(padL,y); ctx.lineTo(padL+plotW,y); ctx.stroke();
+    ctx.fillText(Math.round(v).toLocaleString(), padL+plotW+4, y+3);
+  }
+  const ma = n=>bars.map((b,i)=> i<n-1?null:bars.slice(i-n+1,i+1).reduce((s,x)=>s+x.close,0)/n);
+  [[ma(5),gold,'5日'],[ma(20),cyan,'20日']].forEach(([arr,color,label],li)=>{
+    ctx.strokeStyle=color; ctx.lineWidth=1.2; ctx.beginPath();
+    let started=false;
+    arr.forEach((v,i)=>{ if(v===null) return; started?ctx.lineTo(X(i),Y(v)):ctx.moveTo(X(i),Y(v)); started=true; });
+    ctx.stroke();
+    ctx.fillStyle=color; ctx.fillText(label, padL+li*34, 11);
+  });
+  const bodyW = Math.max(2, Math.min(12, step*0.62));
+  bars.forEach((b,i)=>{
+    const up = b.close>=b.open;
+    ctx.strokeStyle = up?red:green; ctx.fillStyle = up?red:green; ctx.lineWidth=1;
+    ctx.beginPath(); ctx.moveTo(X(i),Y(b.high)); ctx.lineTo(X(i),Y(b.low)); ctx.stroke();
+    const y1=Y(Math.max(b.open,b.close)), y2=Y(Math.min(b.open,b.close));
+    ctx.fillRect(X(i)-bodyW/2, y1, bodyW, Math.max(1,y2-y1));
+  });
+  ctx.fillStyle=sub;
+  const labelIdx = [0, Math.floor(bars.length/2), bars.length-1];
+  [...new Set(labelIdx)].forEach(i=>{
+    const txt = bars[i].date.slice(5);
+    ctx.fillText(txt, Math.min(w-padR-30, Math.max(padL, X(i)-14)), h-8);
+  });
+  const marker = (idx, price, label)=>{
+    if(idx<0 || idx>=bars.length || price===null) return;
+    ctx.fillStyle=gold;
+    ctx.beginPath(); ctx.arc(X(idx),Y(price),5,0,Math.PI*2); ctx.fill();
+    ctx.fillStyle='#1a1400'; ctx.font='bold 9px sans-serif';
+    ctx.fillText(label, X(idx)-4, Y(price)+3);
+    ctx.font='10px sans-serif';
+  };
+  ctx.strokeStyle=gold; ctx.setLineDash([4,4]); ctx.lineWidth=1.4;
+  ctx.beginPath(); ctx.moveTo(X(data.entryIdx),Y(entryAvg)); ctx.lineTo(X(data.exitIdx),Y(exitAvg)); ctx.stroke();
+  ctx.setLineDash([]);
+  marker(data.entryIdx, entryAvg, '進');
+  marker(data.exitIdx, exitAvg, '出');
+}
+async function loadReviewChart(t){
+  const box = document.getElementById('reviewChart_'+t.id);
+  if(!box) return;
+  try{
+    const {symbol, guessed} = reviewSymbol(t);
+    const start = reviewShiftDate(t.date,-45);
+    const end = reviewShiftDate(tradeExitDate(t),25);
+    const rows = await reviewFetchDaily(symbol, start, end);
+    const wantSession = t.session==='夜盤' ? 'after_market' : 'position';
+    const otherSession = wantSession==='position' ? 'after_market' : 'position';
+    let bars = reviewBarsFromRows(rows, wantSession);
+    let fallbackSession = false;
+    if(!bars.some(b=>b.date===t.date)){
+      const alt = reviewBarsFromRows(rows, otherSession);
+      if(alt.some(b=>b.date===t.date)){ bars = alt; fallbackSession = true; }
+    }
+    if(!bars.length) throw new Error('這段期間查無日K資料');
+    let entryIdxAll = bars.findIndex(b=>b.date===t.date);
+    if(entryIdxAll<0) entryIdxAll = bars.reduce((best,b,i)=> b.date<=t.date?i:best, 0);
+    let exitIdxAll = bars.findIndex(b=>b.date===tradeExitDate(t));
+    if(exitIdxAll<0) exitIdxAll = bars.reduce((best,b,i)=> b.date<=tradeExitDate(t)?i:best, entryIdxAll);
+    const from = Math.max(0, entryIdxAll-15);
+    const to = Math.min(bars.length, exitIdxAll+11);
+    const sliced = bars.slice(from,to);
+    const data = { bars:sliced, entryIdx:entryIdxAll-from, exitIdx:exitIdxAll-from,
+      meta:{fallbackSession, guessedSymbol:guessed, symbol} };
+    data.diagHtml = reviewDiagnose(t, sliced, data.entryIdx, data.exitIdx, data.meta)
+      .map(l=>`<div class="entry-note" style="margin-top:6px;">• ${escapeHtml(l)}</div>`).join('');
+    reviewLoaded[t.id] = data;
+    paintReviewChart(t);
+  }catch(e){
+    const cur = document.getElementById('reviewChart_'+t.id);
+    if(cur) cur.innerHTML = `<div class="hint">K 線載入失敗：${escapeHtml(e.message||String(e))}（FinMind 免費額度可能限流，稍後再試）</div>
+      <button class="ghost-btn" style="margin-top:6px;" onclick="retryReviewChart('${t.id}')">重試</button>`;
+  }
+}
+function paintReviewChart(t){
+  const box = document.getElementById('reviewChart_'+t.id);
+  const data = reviewLoaded[t.id];
+  if(!box || !data) return;
+  box.innerHTML = `<canvas id="reviewK_${t.id}" style="width:100%;height:260px;display:block;"></canvas>
+    <div class="hint">日K（${data.meta.symbol}，紅漲綠跌，金線5日、藍線20日均線；進/出為加權均價位置）</div>${data.diagHtml}`;
+  drawReviewKChart(document.getElementById('reviewK_'+t.id), t, data);
+}
+function retryReviewChart(id){
+  const t = curTrades().find(x=>x.id===id);
+  if(t) loadReviewChart(t);
+}
+function toggleReviewTrade(id){
+  if(reviewExpandedId===id){ reviewExpandedId=null; render(); return; }
+  reviewExpandedId=id;
+  render();
+  const t = curTrades().find(x=>x.id===id);
+  if(!t) return;
+  if(reviewLoaded[id]) paintReviewChart(t);
+  else loadReviewChart(t);
 }
 
 /* ---------------- 台積電量 ---------------- */
@@ -2994,7 +3372,7 @@ function exportExcel(){
 
   const toRows = list => list.map(t=>({
     商品:getProduct(t).name,
-    進場日期:t.date, 出場日期:isTradeOpen(t)?'':tradeExitDate(t),
+    進場日期:t.date, 進場時間:t.entryTime||'', 出場日期:isTradeOpen(t)?'':tradeExitDate(t), 出場時間:t.exitTime||'',
     盤別:t.session, 方向:t.direction, 順逆勢:t.trend, 上一盤狀態:t.prevState, 下單方式:t.orderType,
     進場點位:(t.entries||[]).map(e=>e.price).join(','), 進場口數:(t.entries||[]).map(e=>e.qty).join(','),
     出場點位:(t.exits||[]).map(e=>e.price).join(','), 出場口數:(t.exits||[]).map(e=>e.qty).join(','),
@@ -3605,7 +3983,13 @@ function renderStockAnalysis(){
   <div id="saResult"><div class="card"><div class="empty">輸入代號後按「更新盤後資料」。</div></div></div>`;
 }
 
-function bindTabEvents(){}
+function bindTabEvents(){
+  if(typeof drawReviewCurve==='function') drawReviewCurve();
+  if(typeof reviewExpandedId!=='undefined' && reviewExpandedId && reviewLoaded[reviewExpandedId]){
+    const t = curTrades().find(x=>x.id===reviewExpandedId);
+    if(t) paintReviewChart(t);
+  }
+}
 
 /* ---------------- init ---------------- */
 state.trades.forEach(t=>{ if(t.orderType==='下單機') t.orderType='程式單'; });
