@@ -2159,7 +2159,11 @@ function renderReviewCard(){
     ${reviewGroupTable('下單方式', reviewGroupRows(st.closed, t=>t.orderType, ['手動','程式單']))}
     <div style="margin-top:12px;"><b style="font-size:13px;">累積淨損益曲線（元，依出場日）</b>
       <canvas id="reviewCurve" style="width:100%;height:180px;display:block;margin-top:6px;"></canvas></div>
-    <div style="margin-top:12px;"><b style="font-size:13px;">診斷總結</b>
+    <div style="margin-top:12px;"><b style="font-size:13px;">K棒點位診斷：最常見錯誤模式</b>
+<div class="hint" style="margin:4px 0;">依每筆進出場相對當日K區間、前15日支撐壓力、浮盈回吐、出場後續走與進場時間判定（日K推估，FinMind 免費版無分鐘K）。</div>
+<button class="ghost-btn" onclick="loadReviewPatterns()">分析全部已平倉（${st.n} 筆）</button>
+<div id="reviewPatterns">${reviewPatternHtml}</div></div>
+<div style="margin-top:12px;"><b style="font-size:13px;">統計參考（賺賠比等）</b>
       ${reviewSummaryLines(f.trades).map(l=>`<div class="entry-note" style="margin-top:6px;">• ${escapeHtml(l)}</div>`).join('')}</div>
     <div style="margin-top:14px;"><b style="font-size:13px;">每筆檢討（點開看 K 線）</b></div>
     ${shown.map(t=>{
@@ -2256,39 +2260,172 @@ function reviewBarsFromRows(rows, session){
   return Object.values(byDate).sort((a,b)=>a.date.localeCompare(b.date))
     .map(r=>({date:r.date, open:+r.open, high:+r.max, low:+r.min, close:+r.close, volume:r.volume||0}));
 }
+/* ---- K棒點位診斷：進出場位置/時間判斷（日K為準） ----
+FinMind 免費版期貨只有日K（分鐘/tick 需付費方案），
+故位置以進出場當日日K區間與前15日支撐壓力判定，
+盤中先後順序無法還原，MFE/MAE 為日K高低推估上限。 */
+function reviewAnalyzeTrade(t, bars, entryIdx, exitIdx, meta){
+const entryAvg = reviewAvgPrice(t.entries), exitAvg = reviewAvgPrice(t.exits);
+const isLong = t.direction==='多';
+const dir = isLong?1:-1;
+const perLot = dir*(exitAvg-entryAvg); // 每口點數
+const lines = [], flags = [];
+const flag = (key,label,advice)=>flags.push({key,label,advice});
+const eb = bars[entryIdx], xb = bars[exitIdx];
+const pctOf = (price,b)=> (b && b.high>b.low)? Math.max(0,Math.min(100,Math.round((price-b.low)/(b.high-b.low)*100))): null;
+// 支撐壓力：進場前15個交易日高低（不含進場日，避免用未來資訊）
+const prior = bars.slice(Math.max(0,entryIdx-15), entryIdx);
+let resistance=null, support=null;
+if(prior.length>=3){
+resistance = Math.max(...prior.map(b=>b.high));
+support = Math.min(...prior.map(b=>b.low));
+}
+// 1) 進場位置
+const ep = pctOf(entryAvg, eb);
+if(ep!==null){
+let judge;
+if(isLong) judge = ep>=80?'靠近當天最高，偏追高':ep>=60?'區間偏高':ep<=20?'靠近當天最低，低接位置':ep<=40?'區間偏低':'區間中間';
+else judge = ep<=20?'靠近當天最低，偏追空':ep<=40?'區間偏低':ep>=80?'靠近當天最高，高空位置':ep>=60?'區間偏高':'區間中間';
+lines.push(`${Math.round(entryAvg).toLocaleString()} 在進場日區間（${Math.round(eb.low).toLocaleString()}～${Math.round(eb.high).toLocaleString()}）${ep}% 位置，${judge}。`);
+if((isLong&&ep>=80)||(!isLong&&ep<=20))
+flag('chase','進場追高/殺低（當日區間極端位置）',`進場在當日區間${ep}%極端位置，追價空間小、回檔就被套；等回測支撐/壓力再進，或分批進場。`);
+if(ep>=40&&ep<=60)
+flag('mid','區間中間進場（無支撐壓力依據）','進場在區間中間，停損距離與目標都不明確；靠近支撐做多、靠近壓力做空，風險報酬才對等。');
+}
+if(resistance!==null){
+const roomFav = isLong? resistance-entryAvg: entryAvg-support; // 順向到前高/前低空間
+const roomAdv = isLong? entryAvg-support: resistance-entryAvg; // 逆向到支撐/壓力距離
+lines.push(`前15日壓力 ${Math.round(resistance).toLocaleString()}、支撐 ${Math.round(support).toLocaleString()}；進場順向空間約 ${Math.round(roomFav)} 點、逆向距離約 ${Math.round(roomAdv)} 點。`);
+if(roomFav>0 && roomAdv>0 && roomFav < roomAdv*0.6)
+flag('nearLevel','進場距前方壓力/支撐太近','進場距前方關卡僅約'+Math.round(roomFav)+'點、逆向距離卻有'+Math.round(roomAdv)+'點，風險報酬不對等；等突破確認或回檔再進。');
+if(roomFav<=0)
+lines.push(isLong?'進場已突破前15日高點，屬突破追價，需看後續是否守住突破點。':'進場已跌破前15日低點，屬破底追空，需看後續是否守不住。');
+}
+// 停損/目標計畫檢查
+const stop = (t.stopPrice!==''&&t.stopPrice!=null)?+t.stopPrice:null;
+const target = (t.targetPrice!==''&&t.targetPrice!=null)?+t.targetPrice:null;
+if(stop && isFinite(stop)){
+const stopDist = dir*(entryAvg-stop);
+lines.push(`預計停損 ${Math.round(stop).toLocaleString()}，距進場 ${Math.round(stopDist)} 點${support!==null?(isLong?(stop>=support?'，停損在支撐內側（支撐上方），容易被掃到':'，停損在支撐外側，位置合理'):(stop<=resistance?'，停損在壓力內側，容易被掃到':'，停損在壓力外側，位置合理')):''}。`);
+if(support!==null && ((isLong&&stop>=support)||(!isLong&&stop<=resistance)))
+flag('stopInside','停損設在支撐/壓力內側','停損放在關卡內側，價格正常測試支撐/壓力就會掃到；停損放關卡外側並縮小口數，總風險不變。');
+if(target && isFinite(target)){
+const tgtDist = dir*(target-entryAvg);
+if(tgtDist>0 && stopDist>tgtDist)
+flag('rr','計畫風險大於報酬','停損距離 '+Math.round(stopDist)+' 點大於目標距離 '+Math.round(tgtDist)+' 點，勝率要超過六成才划算；調整進場位置或目標。');
+}
+} else {
+flag('noStop','未填預計停損價','這筆沒有預計停損價，進場前先定好停損與口數，出場才不會變成情緒決定。');
+}
+// 2) MFE/MAE 與出場
+const holdBars = bars.slice(entryIdx, exitIdx+1);
+let mfe=null, mae=null;
+if(holdBars.length){
+const hi = Math.max(...holdBars.map(b=>b.high)), lo = Math.min(...holdBars.map(b=>b.low));
+mae = Math.max(0, isLong?entryAvg-lo:hi-entryAvg);
+mfe = Math.max(0, isLong?hi-entryAvg:entryAvg-lo);
+lines.push(`日K推估最大浮盈約 ${Math.round(mfe)} 點、最大浮虧約 ${Math.round(mae)} 點；實際每口 ${reviewFmtPts(perLot)} 點。`);
+if(mfe>=80 && perLot>0 && perLot < mfe*0.4)
+flag('giveback','獲利大幅回吐才出場','曾浮盈約'+Math.round(mfe)+'點、最後只留'+Math.round(perLot)+'點；用移動停利或分批出場鎖住部分獲利。');
+if(mfe>=80 && perLot<=0)
+flag('winToLoss','浮盈變虧損','曾浮盈約'+Math.round(mfe)+'點最後卻虧損出場；浮盈達目標先出一部分，剩下移動停損保本。');
+if(perLot<0 && mae>0 && Math.abs(perLot) >= mae*0.85 && mae>=100)
+flag('exitAtExtreme','出場接近最不利位置','出場點接近持倉期間最差位置，疑似撐到受不了才砍；停損要事先定、到了就執行，不要等情緒。');
+}
+const xp = pctOf(exitAvg, xb);
+if(xp!==null)
+lines.push(`${Math.round(exitAvg).toLocaleString()} 在出場日區間 ${xp}% 位置${isLong?(xp>=80?'，賣在相對高點':xp<=20?'，賣在相對低點':''):(xp<=20?'，回補在相對低點':xp>=80?'，回補在相對高點':'')}。`);
+const after = bars.slice(exitIdx+1, exitIdx+6);
+if(after.length){
+const hi = Math.max(...after.map(b=>b.high)), lo = Math.min(...after.map(b=>b.low));
+const cont = isLong? hi-exitAvg: exitAvg-lo; // 出場後順向續走
+const rev = isLong? exitAvg-lo: hi-exitAvg; // 出場後逆向
+lines.push(`${after.length} 個交易日順向續走約 ${Math.round(cont)} 點、逆向約 ${Math.round(rev)} 點。`);
+if(cont>=150 && cont>Math.abs(perLot))
+flag('exitEarly','出場太早（後續行情沒吃到）','出場後順向又走約'+Math.round(cont)+'點，比這筆實際獲利還多；趨勢未破時用移動停利留部分倉位。');
+} else lines.push('尚無足夠日K資料看後續走勢。');
+// 3) 時間判斷
+const holdDays = reviewHoldDays(t);
+let timeJudge = `持倉 ${holdDays} 天`;
+if(t.entryTime){
+const [hh,mm] = t.entryTime.split(':').map(Number);
+const mins = hh*60+(mm||0);
+if(t.session!=='夜盤' && mins>=8*60+45 && mins<9*60+15){
+timeJudge += '；開盤後30分鐘內進場';
+if(perLot<0) flag('openImpulse','開盤衝動進場','開盤30分鐘波動最大、假突破多；等第一根15/30分K收完、方向確認再進。');
+} else if(t.session!=='夜盤' && mins>=13*60) timeJudge += '；尾盤進場，注意隔夜風險';
+else if(t.session==='夜盤') timeJudge += '；夜盤進場，流動性與跳空風險較高';
+} else {
+timeJudge += '；未填進場時間，時間判斷只能以日K為準，建議補填';
+}
+if(holdDays>=3 && perLot<0 && mfe!==null && mfe<50)
+flag('holdLoser','虧損單抱太久且從未浮盈','抱了'+holdDays+'天且幾乎沒有浮盈，方向判斷可能錯了；給交易設時間停損，幾天不走就先出。');
+lines.push(`${timeJudge}（${t.date}${t.entryTime?' '+t.entryTime:''} → ${tradeExitDate(t)}${t.exitTime?' '+t.exitTime:''}）。`);
+if(meta && meta.fallbackSession) lines.push(`註：${t.session||''}查無對應日K，已改用另一盤別，判定僅供參考。`);
+if(meta && meta.guessedSymbol) lines.push('註：商品無法判斷，K線預設用微台（TMF）。');
+lines.push('註：FinMind 免費版只有日K、無分鐘K，盤中先後順序無法還原，以上為日K區間推估。');
+const advice = flags.length? flags[0].advice: '這筆進出場位置與計畫大致合理，維持同樣紀律即可。';
+return { lines, flags, advice, perLot, mfe, mae};
+}
 function reviewDiagnose(t, bars, entryIdx, exitIdx, meta){
-  const entryAvg = reviewAvgPrice(t.entries), exitAvg = reviewAvgPrice(t.exits);
-  const isLong = t.direction==='多';
-  const lines = [];
-  const eb = bars[entryIdx];
-  if(eb && eb.high>eb.low){
-    const pctRaw = Math.round((entryAvg-eb.low)/(eb.high-eb.low)*100);
-    const pct = Math.max(0, Math.min(100, pctRaw));
-    let judge;
-    if(isLong) judge = pct>=80?'靠近當天最高，偏追高':pct>=60?'在當天區間偏高位置進場':pct<=20?'靠近當天最低，低接位置':pct<=40?'在當天區間偏低位置進場':'在當天區間中間進場';
-    else judge = pct<=20?'靠近當天最低，偏追空':pct<=40?'在當天區間偏低位置進場':pct>=80?'靠近當天最高，高空位置':pct>=60?'在當天區間偏高位置進場':'在當天區間中間進場';
-    lines.push(`進場位置：進場均價 ${Math.round(entryAvg).toLocaleString()}，在進場日 K 區間（${Math.round(eb.low).toLocaleString()}～${Math.round(eb.high).toLocaleString()}）的 ${pct}% 位置${pctRaw!==pct?'（進場價在當日區間外，可能盤別日期對應不同）':''}，${judge}。`);
-  }
-  const holdBars = bars.slice(entryIdx, exitIdx+1);
-  if(holdBars.length){
-    const hi = Math.max(...holdBars.map(b=>b.high)), lo = Math.min(...holdBars.map(b=>b.low));
-    const adverse = isLong ? entryAvg-lo : hi-entryAvg;
-    const favorable = isLong ? hi-entryAvg : entryAvg-lo;
-    lines.push(`持倉期間（日K推估）：最大浮虧約 ${Math.max(0,Math.round(adverse))} 點、最大浮盈約 ${Math.max(0,Math.round(favorable))} 點，實際成交點數 ${reviewFmtPts(tradePoints(t))} 點（含口數）。`);
-  }
-  const after = bars.slice(exitIdx+1, exitIdx+6);
-  if(after.length){
-    const hi = Math.max(...after.map(b=>b.high)), lo = Math.min(...after.map(b=>b.low));
-    if(isLong) lines.push(`出場後 ${after.length} 個交易日：最高 ${Math.round(hi).toLocaleString()}（比出場價高 ${Math.round(hi-exitAvg)} 點）、最低 ${Math.round(lo).toLocaleString()}（比出場價低 ${Math.round(exitAvg-lo)} 點）。`);
-    else lines.push(`出場後 ${after.length} 個交易日：最低 ${Math.round(lo).toLocaleString()}（比出場價低 ${Math.round(exitAvg-lo)} 點）、最高 ${Math.round(hi).toLocaleString()}（比出場價高 ${Math.round(hi-exitAvg)} 點）。`);
-  } else {
-    lines.push('出場後尚無足夠日K資料可看後續走勢。');
-  }
-  lines.push(`持倉 ${reviewHoldDays(t)} 天（${t.date}${t.entryTime?' '+t.entryTime:''} → ${tradeExitDate(t)}${t.exitTime?' '+t.exitTime:''}）。`);
-  if(!t.entryTime) lines.push('這筆沒有填進場時間，補填後可更精確對照盤中位置；目前以日K區間判定。');
-  if(meta.fallbackSession) lines.push(`註：${t.session||''}查無對應日K，已改用另一盤別資料，位置判定僅供參考。`);
-  if(meta.guessedSymbol) lines.push(`註：商品無法判斷，K線預設用微台（TMF）。`);
-  return lines;
+const a = reviewAnalyzeTrade(t, bars, entryIdx, exitIdx, meta);
+return [`結論：${a.advice}`,...a.lines];
+}
+/* 彙總最常見錯誤模式：逐筆抓日K分析後統計 flags（只算起始日後） */
+let reviewPatternHtml = '';
+let reviewPatternBusy = false;
+async function loadReviewPatterns(){
+if(reviewPatternBusy) return;
+const box = document.getElementById('reviewPatterns');
+const f = reviewFiltered(curTrades());
+const closed = reviewStats(f.trades).closed;
+if(!closed.length){ if(box) box.innerHTML='<div class="hint">尚無已平倉紀錄可彙總。</div>'; return;}
+reviewPatternBusy = true;
+if(box) box.innerHTML='<div class="hint">逐筆抓日K診斷中…（FinMind 免費額度，筆數多會稍久）</div>';
+const counts = {}; let ok=0, fail=0;
+for(const t of closed){
+try{
+const d = await reviewLoadBars(t);
+const a = reviewAnalyzeTrade(t, d.bars, d.entryIdx, d.exitIdx, d.meta);
+ok++;
+const seen = new Set();
+a.flags.forEach(fl=>{
+if(seen.has(fl.key)) return; seen.add(fl.key);
+if(!counts[fl.key]) counts[fl.key]={label:fl.label,advice:fl.advice,n:0,dates:[]};
+counts[fl.key].n++; counts[fl.key].dates.push(t.date);
+});
+}catch(e){ fail++;}
+}
+reviewPatternBusy = false;
+const top = Object.values(counts).sort((a,b)=>b.n-a.n).slice(0,3);
+reviewPatternHtml = `<div class="hint" style="margin:6px 0;">已診斷 ${ok} 筆${fail?`（${fail} 筆日K載入失敗未計）`:''}，只統計 ${f.start||'全部'} 起進場紀錄；日K推估、無分鐘K。</div>` +
+(top.length? top.map((c,i)=>`<div class="entry-note" style="margin-top:6px;"><b>${i+1}. ${escapeHtml(c.label)}</b>：${c.n} 筆（${Math.round(c.n/ok*100)}%）<br>建議：${escapeHtml(c.advice)}<br><span class="hint">發生日期：${c.dates.slice(0,8).join('、')}${c.dates.length>8?'…':''}</span></div>`).join('')
+: '<div class="entry-note">目前沒有偵測到重複的錯誤模式，維持紀律逐筆檢討即可。</div>');
+const cur = document.getElementById('reviewPatterns');
+if(cur) cur.innerHTML = reviewPatternHtml;
+}
+async function reviewLoadBars(t){
+const {symbol, guessed} = reviewSymbol(t);
+const start = reviewShiftDate(t.date,-45);
+const end = reviewShiftDate(tradeExitDate(t),25);
+const rows = await reviewFetchDaily(symbol, start, end);
+const wantSession = t.session==='夜盤'? 'after_market': 'position';
+const otherSession = wantSession==='position'? 'after_market': 'position';
+let bars = reviewBarsFromRows(rows, wantSession);
+let fallbackSession = false;
+if(!bars.some(b=>b.date===t.date)){
+const alt = reviewBarsFromRows(rows, otherSession);
+if(alt.some(b=>b.date===t.date)){ bars = alt; fallbackSession = true;}
+}
+if(!bars.length) throw new Error('這段期間查無日K資料');
+let entryIdxAll = bars.findIndex(b=>b.date===t.date);
+if(entryIdxAll<0) entryIdxAll = bars.reduce((best,b,i)=> b.date<=t.date?i:best, 0);
+let exitIdxAll = bars.findIndex(b=>b.date===tradeExitDate(t));
+if(exitIdxAll<0) exitIdxAll = bars.reduce((best,b,i)=> b.date<=tradeExitDate(t)?i:best, entryIdxAll);
+const from = Math.max(0, entryIdxAll-15);
+const to = Math.min(bars.length, exitIdxAll+11);
+return { bars:bars.slice(from,to), entryIdx:entryIdxAll-from, exitIdx:exitIdxAll-from,
+meta:{fallbackSession, guessedSymbol:guessed, symbol}};
 }
 function drawReviewKChart(canvas, t, data){
   const bars = data.bars;
@@ -2353,40 +2490,19 @@ function drawReviewKChart(canvas, t, data){
   marker(data.exitIdx, exitAvg, '出');
 }
 async function loadReviewChart(t){
-  const box = document.getElementById('reviewChart_'+t.id);
-  if(!box) return;
-  try{
-    const {symbol, guessed} = reviewSymbol(t);
-    const start = reviewShiftDate(t.date,-45);
-    const end = reviewShiftDate(tradeExitDate(t),25);
-    const rows = await reviewFetchDaily(symbol, start, end);
-    const wantSession = t.session==='夜盤' ? 'after_market' : 'position';
-    const otherSession = wantSession==='position' ? 'after_market' : 'position';
-    let bars = reviewBarsFromRows(rows, wantSession);
-    let fallbackSession = false;
-    if(!bars.some(b=>b.date===t.date)){
-      const alt = reviewBarsFromRows(rows, otherSession);
-      if(alt.some(b=>b.date===t.date)){ bars = alt; fallbackSession = true; }
-    }
-    if(!bars.length) throw new Error('這段期間查無日K資料');
-    let entryIdxAll = bars.findIndex(b=>b.date===t.date);
-    if(entryIdxAll<0) entryIdxAll = bars.reduce((best,b,i)=> b.date<=t.date?i:best, 0);
-    let exitIdxAll = bars.findIndex(b=>b.date===tradeExitDate(t));
-    if(exitIdxAll<0) exitIdxAll = bars.reduce((best,b,i)=> b.date<=tradeExitDate(t)?i:best, entryIdxAll);
-    const from = Math.max(0, entryIdxAll-15);
-    const to = Math.min(bars.length, exitIdxAll+11);
-    const sliced = bars.slice(from,to);
-    const data = { bars:sliced, entryIdx:entryIdxAll-from, exitIdx:exitIdxAll-from,
-      meta:{fallbackSession, guessedSymbol:guessed, symbol} };
-    data.diagHtml = reviewDiagnose(t, sliced, data.entryIdx, data.exitIdx, data.meta)
-      .map(l=>`<div class="entry-note" style="margin-top:6px;">• ${escapeHtml(l)}</div>`).join('');
-    reviewLoaded[t.id] = data;
-    paintReviewChart(t);
-  }catch(e){
-    const cur = document.getElementById('reviewChart_'+t.id);
-    if(cur) cur.innerHTML = `<div class="hint">K 線載入失敗：${escapeHtml(e.message||String(e))}（FinMind 免費額度可能限流，稍後再試）</div>
-      <button class="ghost-btn" style="margin-top:6px;" onclick="retryReviewChart('${t.id}')">重試</button>`;
-  }
+const box = document.getElementById('reviewChart_'+t.id);
+if(!box) return;
+try{
+const data = await reviewLoadBars(t);
+data.diagHtml = reviewDiagnose(t, data.bars, data.entryIdx, data.exitIdx, data.meta)
+.map(l=>`<div class="entry-note" style="margin-top:6px;">• ${escapeHtml(l)}</div>`).join('');
+reviewLoaded[t.id] = data;
+paintReviewChart(t);
+}catch(e){
+const cur = document.getElementById('reviewChart_'+t.id);
+if(cur) cur.innerHTML = `<div class="hint">K 線載入失敗：${escapeHtml(e.message||String(e))}（FinMind 免費額度可能限流，稍後再試）</div>
+<button class="ghost-btn" style="margin-top:6px;" onclick="retryReviewChart('${t.id}')">重試</button>`;
+}
 }
 function paintReviewChart(t){
   const box = document.getElementById('reviewChart_'+t.id);
