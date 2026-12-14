@@ -4132,7 +4132,7 @@ const FA_DEFAULT_LEVELS = `37818,30分,今高37818
 36177,日K,多週期低點36177
 35779,60分,60分布林下軌
 35717,日K,日K布林下軌`;
-const FA_VERSION = 20261214;
+const FA_VERSION = 202612141; // 20261214 修復版：清除誤判的已到達紀錄
 /* ---- 羊師傅盤前點位（Threads @mr.sheeptrader）----
    每日自動更新只要改 SHEEP_DEFAULT 內容並把 SHEEP_VERSION 加 1：
    使用者端載入時若存的 sheepVersion 較舊，會自動換成新點位（保留顯示開關），
@@ -4186,7 +4186,7 @@ function faDefaults(){ return { version:FA_VERSION, spot:37110, tol:60, fibHigh:
     '37300|37300轉弱門檻':{price:37300,label:'37300轉弱門檻',side:'res',at:'2026-12-14T10:07:00+08:00'},
     'sheep|37550|續強站上門檻':{price:37550,label:'續強站上門檻',side:'res',at:'2026-12-14T10:07:00+08:00'},
     'sheep|37300|跌破轉弱門檻':{price:37300,label:'跌破轉弱門檻',side:'sup',at:'2026-12-14T10:07:00+08:00'}
-  }, reachedClearedKeys:[], reachedAnchorSpot:37110,
+  }, reachedClearedKeys:[], reachedAnchorSpot:37110, reachedLastSpot:37110,
   equity:500000, riskPct:2, stop:120, mult:10, initial:20000, maint:15000 }; }
 function faState(){
   if(!state.futuresAnalysis || typeof state.futuresAnalysis!=='object'){
@@ -4208,13 +4208,14 @@ function faState(){
       merged.reachedLevels = d.reachedLevels;
       merged.reachedClearedKeys = [];
       merged.reachedAnchorSpot = d.spot;
+      merged.reachedLastSpot = d.spot;
       // equity/riskPct/stop/mult/initial/maint/tol/tfFilter 沿用 merged（使用者原設定）
     }
     if(!merged.reachedLevels || typeof merged.reachedLevels!=='object' || Array.isArray(merged.reachedLevels)) merged.reachedLevels={};
     if(!Array.isArray(merged.reachedClearedKeys)) merged.reachedClearedKeys=[];
     merged.reachedClearedKeys=[...new Set(merged.reachedClearedKeys.map(String))];
     if(!( +merged.reachedAnchorSpot>0)) merged.reachedAnchorSpot=+merged.spot||37110;
-    if(sheepIsNewVersion){
+    if(sheepIsNewVersion && (+saved.version||0) >= FA_VERSION){
       // 羊師傅換新一天點位：只清羊師傅的到達紀錄，其他點位保留
       Object.keys(merged.reachedLevels).forEach(k=>{ if(k.startsWith('sheep|')) delete merged.reachedLevels[k]; });
       merged.reachedClearedKeys=merged.reachedClearedKeys.filter(k=>!k.startsWith('sheep|'));
@@ -4343,10 +4344,11 @@ function faReachedNow(fa, item){
   return spot===item.price;
 }
 function faIsReached(fa, item){
+  // 已到達只能來自明確種子標記或現價實際穿越的紀錄，
+  // 不能單憑現價位置推論（現價在點位上方不代表下方點位到過，反之亦然）
   const key=item.key||faLevelKey(item.price,item.note);
-  if(fa.reachedLevels && fa.reachedLevels[key]) return true;
   if((fa.reachedClearedKeys||[]).includes(key)) return false;
-  return faReachedNow(fa,item);
+  return !!(fa.reachedLevels && fa.reachedLevels[key]);
 }
 function faUpdateReached(fa, groups){
   if(!fa.reachedLevels || typeof fa.reachedLevels!=='object') fa.reachedLevels={};
@@ -4362,23 +4364,31 @@ function faUpdateReached(fa, groups){
   // 原地修改陣列：faState()/faGroups() 會產生 merged 物件，重新賦值會遺失
   for(let i=fa.reachedClearedKeys.length-1;i>=0;i--) if(!valid.has(fa.reachedClearedKeys[i])) fa.reachedClearedKeys.splice(i,1);
   if(fa.reachedClearedKeys.length!==clearedBefore) changed=true;
+  // 只有現價從上一個記錄價實際穿越點位，才算觸及證據並打勾；
+  // 載入頁面或現價停在點位某一側，都不能推論點位曾到達
+  const spot=+fa.spot||0;
+  const prevSpot=+fa.reachedLastSpot||0;
+  const crossed = prevSpot>0 && spot>0 && prevSpot!==spot;
+  const lo=Math.min(prevSpot,spot), hi=Math.max(prevSpot,spot);
   gs.forEach(g=>{
     g.items.forEach(item=>{
       const key=item.key||faLevelKey(item.price,item.note);
-      if(faReachedNow(fa,item)){
+      const touched = crossed && item.price>=lo && item.price<=hi;
+      if(touched){
         if(!fa.reachedLevels[key] && !fa.reachedClearedKeys.includes(key)){
           fa.reachedLevels[key]={price:item.price, label:item.note, side:faItemSide(fa,item), at:new Date().toISOString()};
           changed=true;
         }
-      }else if(fa.reachedClearedKeys.includes(key)){
-        // 清除後現價已離開該點位，重新武裝，下次再到達會再打勾
+      }else if(fa.reachedClearedKeys.includes(key) && Math.abs(spot-item.price)>(+fa.tol||60)){
+        // 清除後現價已離開該點位，重新武裝，下次穿越會再打勾
         fa.reachedClearedKeys.splice(fa.reachedClearedKeys.indexOf(key),1);
         changed=true;
       }
     });
-    g.reached=g.items.some(item=>!!fa.reachedLevels[item.key||faLevelKey(item.price,item.note)]);
-    g.reachedNow=g.items.some(item=>faReachedNow(fa,item) && !fa.reachedClearedKeys.includes(item.key||faLevelKey(item.price,item.note)));
+    g.reached=g.items.some(item=>faIsReached(fa,item));
+    g.reachedNow=g.items.some(item=>faIsReached(fa,item) && Math.abs(spot-item.price)<=(+fa.tol||60));
   });
+  if(spot>0 && fa.reachedLastSpot!==spot){ fa.reachedLastSpot=spot; changed=true; }
   return changed;
 }
 function faClearReached(){
