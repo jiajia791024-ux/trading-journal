@@ -4118,34 +4118,21 @@ function setMacaronTheme(key){
 }
 
 /* ---------------- 期貨分析 / 股票分析（新增分頁） ---------------- */
-const FA_DEFAULT_LEVELS = `39502,日K,日K布林中軌T22
-38776,日K,日K EMA10
-38567,60分,60分布林上軌
-38348,60分,60分黃金切割0.618
-38031,日K,日K EMA5
-37487,15分,短線高點37487
-37487,5分,短線高點37487
-37462,5分,5分布林上軌
-37357,30分,30分布林上軌
-37292,15分,15分布林上軌
-37226,15分,15分EMA5
-37174,30分,30分EMA5
-37081,5分,5分布林中軌T22
-37041,60分,60分EMA5
-37027,30分,30分EMA10
-36970,60分,60分EMA10
-36922,15分,15分布林中軌T22
-36746,30分,30分布林中軌T22
-36699,5分,5分布林下軌
-36666,5分,5分低點36666
-36652,15分,15分布林下軌
+const FA_DEFAULT_LEVELS = `37818,30分,今高37818
+37767,30分,30分T22
+37430,60分,60分EMA10壓力
+37300,15分,37300轉弱門檻
+37000,60分,整數支撐37000
+36746,30分,舊支撐36746
+36652,15分,舊支撐36652
+36479,60分,前低36479
+36479,30分,前低36479
+36479,15分,前低36479
 36177,60分,多週期低點36177
-36177,30分,多週期低點36177
-36177,15分,多週期低點36177
+36177,日K,多週期低點36177
 35779,60分,60分布林下軌
-35717,日K,日K布林下軌
-33705,日K,日K前低33705`;
-const FA_VERSION = 20261212;
+35717,日K,日K布林下軌`;
+const FA_VERSION = 20261214;
 /* ---- 羊師傅盤前點位（Threads @mr.sheeptrader）----
    每日自動更新只要改 SHEEP_DEFAULT 內容並把 SHEEP_VERSION 加 1：
    使用者端載入時若存的 sheepVersion 較舊，會自動換成新點位（保留顯示開關），
@@ -4190,9 +4177,16 @@ function sheepNormalize(saved){
     show:saved.show!==false
   };
 }
-function faDefaults(){ return { version:FA_VERSION, spot:37380, tol:60, fibHigh:39754, fibLow:36177, fibOn:true,
+function faDefaults(){ return { version:FA_VERSION, spot:37110, tol:60, fibHigh:39754, fibLow:36177, fibOn:true,
   levelsText:FA_DEFAULT_LEVELS, tfFilter:'', sheep:sheepDefault(),
-  reachedLevels:{}, reachedClearedKeys:[], reachedAnchorSpot:37380,
+  reachedLevels:{
+    '37818|今高37818':{price:37818,label:'今高37818',side:'res',at:'2026-12-14T10:07:00+08:00'},
+    '37767|30分T22':{price:37767,label:'30分T22',side:'res',at:'2026-12-14T10:07:00+08:00'},
+    '37430|60分EMA10壓力':{price:37430,label:'60分EMA10壓力',side:'res',at:'2026-12-14T10:07:00+08:00'},
+    '37300|37300轉弱門檻':{price:37300,label:'37300轉弱門檻',side:'res',at:'2026-12-14T10:07:00+08:00'},
+    'sheep|37550|續強站上門檻':{price:37550,label:'續強站上門檻',side:'res',at:'2026-12-14T10:07:00+08:00'},
+    'sheep|37300|跌破轉弱門檻':{price:37300,label:'跌破轉弱門檻',side:'sup',at:'2026-12-14T10:07:00+08:00'}
+  }, reachedClearedKeys:[], reachedAnchorSpot:37110,
   equity:500000, riskPct:2, stop:120, mult:10, initial:20000, maint:15000 }; }
 function faState(){
   if(!state.futuresAnalysis || typeof state.futuresAnalysis!=='object'){
@@ -4211,7 +4205,7 @@ function faState(){
       merged.fibLow = d.fibLow;
       merged.fibOn = d.fibOn;
       // 新一版點位重新計算到達打勾，清除舊 reached 紀錄
-      merged.reachedLevels = {};
+      merged.reachedLevels = d.reachedLevels;
       merged.reachedClearedKeys = [];
       merged.reachedAnchorSpot = d.spot;
       // equity/riskPct/stop/mult/initial/maint/tol/tfFilter 沿用 merged（使用者原設定）
@@ -4219,7 +4213,7 @@ function faState(){
     if(!merged.reachedLevels || typeof merged.reachedLevels!=='object' || Array.isArray(merged.reachedLevels)) merged.reachedLevels={};
     if(!Array.isArray(merged.reachedClearedKeys)) merged.reachedClearedKeys=[];
     merged.reachedClearedKeys=[...new Set(merged.reachedClearedKeys.map(String))];
-    if(!( +merged.reachedAnchorSpot>0)) merged.reachedAnchorSpot=+merged.spot||37380;
+    if(!( +merged.reachedAnchorSpot>0)) merged.reachedAnchorSpot=+merged.spot||37110;
     if(sheepIsNewVersion){
       // 羊師傅換新一天點位：只清羊師傅的到達紀錄，其他點位保留
       Object.keys(merged.reachedLevels).forEach(k=>{ if(k.startsWith('sheep|')) delete merged.reachedLevels[k]; });
@@ -4337,7 +4331,7 @@ function faLevelKey(price, note){ return price+'|'+note; }
 function faSheepKey(x){ return 'sheep|'+x.price+'|'+x.label; }
 function faItemSide(fa, item){
   if(item.tf==='羊師傅') return /反彈|壓力|上方/.test(item.role||item.note||'') ? 'res' : 'sup';
-  const anchor=+fa.reachedAnchorSpot||37380;
+  const anchor=+fa.reachedAnchorSpot||37110;
   if(item.price>anchor) return 'res';
   if(item.price<anchor) return 'sup';
   return 'at';
@@ -4574,12 +4568,14 @@ function renderFuturesAnalysis(){
   const fa=faState();
   const filters=['','5分','15分','30分','60分','日K','斐波','羊師傅'];
   const momentum=[
-    ['日K','大趨勢仍向下','21.55','35.13',22,'KD 下降，MACD DIF -1,299'],
-    ['60分','反彈轉強，站上T22','78.05','63.86',78,'KD 上升，MACD DIF -375'],
-    ['30分','短線偏強','79.07','70.18',79,'KD 高檔，MACD DIF -13'],
-    ['15分','高檔鈍化','84.01','73.47',84,'KD 高檔鈍化，MACD DIF +130'],
-    ['5分','強勢但過熱','83.20','83.09',83,'KD 高檔，MACD DIF +134'],
-    ['1分','短線轉弱','38.59','56.71',39,'KD 下降，MACD DIF +54'],
+    ['月K','大週期空頭未改','58.28','75.05',58,'KD 向下，EMA5 41,550'],
+    ['週K','空頭修正中','22.60','28.67',23,'KD 向下，布林下軌 36,094'],
+    ['日K','低檔鈍化','16.45','29.92',16,'KD 低檔鈍化，MACD DIF -1,319'],
+    ['60分','低檔反彈修復','19.10','18.77',19,'KD 低檔鈍化向上，EMA10 37,431'],
+    ['30分','反彈修復中','45.02','31.79',45,'KD 上升，T22 37,767'],
+    ['15分','反彈後整理','57.14','56.29',57,'KD 走平，布林上軌 37,575'],
+    ['5分','回落整理','15.79','25.52',16,'KD 低檔鈍化，今高 37,818'],
+    ['1分','短線偏弱','23.87','25.47',24,'KD 低檔，今低約 37,063'],
   ];
   return `
   <div class="card">
@@ -4587,19 +4583,19 @@ function renderFuturesAnalysis(){
       <div>
         <div class="hint">台指期現價（快照，非即時）</div>
         <div class="fa-price" id="faSnapPrice">${faFmt(fa.spot)}</div>
-        <div class="hint" style="font-size:13px;">短線反彈很強，已突破前一版壓力帶 36,895–37,064 並站上 60 分 T22；但日線趨勢仍向下、短週期 KD 高檔。現價約 37,380（12/12 00:40 截圖，電子盤標示 37,427 與圖面有落差，請以實際成交為準）。</div>
+        <div class="hint" style="font-size:13px;">大週期空頭未改（月/週/日 KD 向下、日K低檔鈍化），60分/30分低檔反彈修復中，5分/1分反彈後回落整理。現價約 37,110（12/14 10:07 截圖），今高 37,818、今低約 37,063，前低 36,479；37,300 失守短線轉弱。</div>
       </div>
-      <div class="fa-verdict"><div class="hint">空手劇本</div><div class="t">反彈轉強，不追高，等回檔</div><div class="hint" id="faVerdictText" style="font-size:13px;"></div></div>
+      <div class="fa-verdict"><div class="hint">空手劇本</div><div class="t">37,300失守，短線轉弱</div><div class="hint" id="faVerdictText" style="font-size:13px;"></div></div>
     </div>
     <div class="fa-range"><div class="fa-dot" id="faRangeDot"></div></div>
     <div class="fa-range-labels">
-      <div>近端支撐帶下緣<b style="color:var(--cyan)" id="faRangeSup">37,041</b></div>
+      <div>近端支撐帶下緣<b style="color:var(--cyan)" id="faRangeSup">37,000</b></div>
       <div id="faRangeMid">現價位置</div>
-      <div>近端壓力高點<b style="color:#e08a3c" id="faRangeRes">37,487</b></div>
+      <div>近端壓力高點<b style="color:#e08a3c" id="faRangeRes">37,430</b></div>
     </div>
     <div class="grid2" style="margin-top:14px;">
       <div class="field"><label>換算現價（自己填盤中價）</label><input type="number" value="${fa.spot}" oninput="faSetNum('spot',this)"></div>
-      <div class="field"><label>&nbsp;</label><button class="ghost-btn" onclick="faSet('spot',37380);render();">回到快照 37,380</button></div>
+      <div class="field"><label>&nbsp;</label><button class="ghost-btn" onclick="faSet('spot',37110);render();">回到快照 37,110</button></div>
     </div>
     <div class="hint" id="faSpotNote" style="font-size:13px;"></div>
     <div class="fa-reached-summary" id="faReachedSummary"></div>
@@ -4626,7 +4622,7 @@ function renderFuturesAnalysis(){
   </div>
 
   <div class="card">
-    <h2>各週期動能（00:40 截圖讀數）</h2>
+    <h2>各週期動能（12/14 10:07 截圖讀數）</h2>
     <div class="fa-cards">${momentum.map(m=>`
       <div class="fa-mcard"><div class="tf">${m[0]}</div><div class="hint">${m[1]}</div>
       <div class="kd">${m[2]}</div><div class="hint">KD %K</div>
@@ -4634,21 +4630,21 @@ function renderFuturesAnalysis(){
       <div class="grid2"><div class="sa-box" style="padding:8px;"><div class="l">KD %K</div><b>${m[2]}</b></div><div class="sa-box" style="padding:8px;"><div class="l">KD %D</div><b>${m[3]}</b></div></div>
       <div class="hint" style="margin-top:8px;">${m[5]}</div></div>`).join('')}
     </div>
-    <div class="hint" style="margin-top:10px;">短週期動能強但 KD 已高檔（15分 84、5分 83），1分 KD 轉弱，日K仍向下——反彈不等於反轉，不追高，等回檔支撐或突破站穩。</div>
+    <div class="hint" style="margin-top:10px;">大週期空頭未改，60分/30分低檔反彈修復，5分/1分回落整理——37,300 已失守短線轉弱，先看 37,000 整數支撐守不守得住，站回 37,300–37,430 才算修復延續。</div>
   </div>
 
   <div class="card">
     <h2>空手操作框架 — 短線與波段分開，不混做</h2>
     <div class="fa-cards">
       <div class="fa-scard"><div class="tag">劇本 A ・ 回檔做多</div><div class="ttl">回支撐守住，再試多</div>
-        <p>等回檔 37,041–37,174 守住，或更深回 36,922–37,027 守住，再小量試多。停損放支撐下緣之下，不硬扛。</p>
-        <div class="fa-target">目標 37,462–37,487 → 38,031</div></div>
+        <p>等回檔 37,000 整數支撐守住，或更深回 36,652–36,746 舊支撐守住，再小量試多。停損放支撐下緣之下，不硬扛。</p>
+        <div class="fa-target">目標 37,300–37,430 → 37,550</div></div>
       <div class="fa-scard b"><div class="tag">劇本 B ・ 突破追多</div><div class="ttl">突破高點站穩，才追</div>
-        <p>突破 37,486 並站穩（不是只碰到），才考慮追多；沒站穩前不追高，短週期 KD 已高檔。</p>
-        <div class="fa-target">目標 37,543 → 37,966 → 38,031</div></div>
+        <p>站回 37,550 並站穩（羊師傅續強門檻，不是只碰到），才考慮追多；沒站穩前不追高，大週期仍空頭。</p>
+        <div class="fa-target">目標 37,767–37,818 → 38,450</div></div>
       <div class="fa-scard c"><div class="tag">劇本 C ・ 不追多也不摸空</div><div class="ttl">高檔不追，逆勢不摸</div>
-        <p>短線 KD 高檔＋日線向下，不追多；但反彈動能強，也不逆勢摸空。等跌破 36,922 支撐帶，才考慮空，停損放跌破點之上。</p>
-        <div class="fa-target">空方目標 36,666 → 36,177</div></div>
+        <p>37,300 失守短線轉弱，但 60分/30分仍在低檔修復，不追空在 37,000 整數支撐前。等跌破 37,000 才考慮空，停損放跌破點之上。</p>
+        <div class="fa-target">空方目標 36,652–36,746 → 36,479 → 36,177</div></div>
     </div>
   </div>
 
