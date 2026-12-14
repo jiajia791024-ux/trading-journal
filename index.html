@@ -335,7 +335,7 @@
   <div class="headrow">
     <h1 id="appTitle">📓 台指交易日誌</h1>
     <div style="display:flex;align-items:center;gap:10px;">
-      <div class="ticker"><span id="syncDot" class="sync-dot"></span><span id="syncText">未同步</span> <span style="opacity:.4;">v2.33</span></div>
+      <div class="ticker" id="syncBadge" style="cursor:pointer;" title="點此立即同步/重試" onclick="pushToGithub()"><span id="syncDot" class="sync-dot"></span><span id="syncText">未同步</span> <span style="opacity:.4;">v2.34</span></div>
       <span id="settingsGear" style="cursor:pointer;font-size:18px;" onclick="openSettings()">⚙</span>
     </div>
   </div>
@@ -655,92 +655,128 @@ async function ghPut(dataObj, sha){
   return json.content.sha;
 }
 
+/* 自動同步：資料變更後 debounce 4 秒合併推送，使用者不用按「立即同步」。
+   衝突（422/409）自動讀雲端合併再重推，最多 3 次。
+   合併限制：資料無刪除墓碑，無法分辨「已刪除」與「另一台還沒同步」，
+   比照生活手記 v4.4 寧可保留不刪——在一台刪除的紀錄同步後可能復活，寧可復活不要遺失。 */
+let syncInFlight=false, syncQueued=false, syncFailed=false;
 function scheduleSync(){
-  if(!ghConfigured()) { setSyncStatus('', '未設定同步'); return; }
+  if(!ghConfigured()){ setSyncStatus('', '未設定同步'); return; }
   clearTimeout(pushTimer);
-  setSyncStatus('busy', '待同步…');
-  pushTimer = setTimeout(pushToGithub, 1500);
+  if(!syncInFlight) setSyncStatus('busy', '待同步…');
+  pushTimer=setTimeout(()=>pushToGithub(), 4000);
 }
-
-const MERGE_ARRAY_KEYS = ['marketData','sentiment','plans','checklistLog','trades','simTrades','tsmcLog','stockTrades','stockCashLedger','futuresCashLedger','customLinks','techNotes','dividendPayouts','dividendHoldings'];
-const MERGE_LIST_KEYS = ['techTopCategories','techCategories','stockAccounts','checklistTemplate'];
+const MERGE_ARRAY_KEYS=['marketData','sentiment','plans','checklistLog','trades','simTrades','tsmcLog','stockTrades','stockCashLedger','futuresCashLedger','customLinks','techNotes','dividendPayouts','dividendHoldings','dividendRecords','futuresBalanceLog','futuresProducts'];
+const MERGE_LIST_KEYS=['techTopCategories','techCategories','stockAccounts','checklistTemplate'];
+function itemTime(it){ const t=it&&(it.updatedAt||it.modifiedAt||it.createdAt); const n=t?Date.parse(t):NaN; return isNaN(n)?0:n; }
+function mergeArrayById(localArr, remoteArr){
+  const map=new Map(), noId=[];
+  const put=(it,isLocal)=>{
+    if(!it||typeof it!=='object'){ if(it!==undefined&&it!==null&&!noId.includes(it)) noId.push(it); return; }
+    if(!it.id){ // 無 id 紀錄不可丟棄：以內容去重保留
+      const key=JSON.stringify(it);
+      if(!noId.some(x=>x&&x._k===key)) noId.push({_k:key,v:it});
+      return;
+    }
+    const prev=map.get(it.id);
+    if(!prev){ map.set(it.id,it); return; }
+    const pt=itemTime(prev), nt=itemTime(it);
+    if(nt>pt || (nt===pt && isLocal)) map.set(it.id,it); // 同 id 取較新；無時間戳偏本機剛改的
+  };
+  (remoteArr||[]).forEach(it=>put(it,false));
+  (localArr||[]).forEach(it=>put(it,true));
+  return [...map.values(), ...noId.map(x=>(x&&x._k!==undefined)?x.v:x)];
+}
 function mergeStateForConflict(localState, remoteState){
-  const merged = { ...remoteState, ...localState };
-  merged.stockCapital = { ...(remoteState.stockCapital||{}), ...(localState.stockCapital||{}) };
-  MERGE_ARRAY_KEYS.forEach(key=>{
-    const localArr = localState[key] || [];
-    const remoteArr = remoteState[key] || [];
-    const map = new Map();
-    remoteArr.forEach(item=> item && item.id && map.set(item.id, item));
-    localArr.forEach(item=> item && item.id && map.set(item.id, item));
-    merged[key] = [...map.values()];
+  const merged={...remoteState,...localState};
+  merged.stockCapital={...(remoteState.stockCapital||{}),...(localState.stockCapital||{})};
+  MERGE_ARRAY_KEYS.forEach(k=>{ merged[k]=mergeArrayById(localState[k],remoteState[k]); });
+  MERGE_LIST_KEYS.forEach(k=>{
+    const l=localState[k]||[], r=remoteState[k]||[];
+    merged[k]=l.length?[...new Set([...l,...r])]:r;
   });
-  MERGE_LIST_KEYS.forEach(key=>{
-    const localArr = localState[key]||[];
-    const remoteArr = remoteState[key]||[];
-    merged[key] = localArr.length ? localArr : [...new Set([...localArr, ...remoteArr])];
+  // futuresAnalysis/stockAnalysis 為物件：取 updatedAt 較新者，無時間戳偏本機
+  ['futuresAnalysis','stockAnalysis'].forEach(k=>{
+    const l=localState[k], r=remoteState[k];
+    if(l&&r) merged[k]=itemTime(r)>itemTime(l)?r:l;
+    else merged[k]=l||r||null;
   });
   return merged;
 }
-async function pushToGithub(retrying){
-  if(!ghConfigured()){ alert('尚未設定完成：token='+(!!state.settings.token)+' owner='+(!!state.settings.owner)+' repo='+(!!state.settings.repo)+' path='+(!!state.settings.path)); return; }
-  setSyncStatus('busy', retrying? '解決衝突中…' : '同步中…');
-  try{
-    const payload = { ...state };
-    delete payload.settings; // never store token in the synced file
-    const sizeBytes = new Blob([JSON.stringify(payload)]).size;
-    if(sizeBytes > 5*1024*1024 && !retrying && !sizeWarningShown){
-      sizeWarningShown = true;
-      toast('提醒：資料檔已超過 5MB（主要是圖片），同步可能變慢。可到「設定 → 備份」壓縮舊圖片。', 6000);
-    }
-    const sha = await ghPut(payload, state.meta.sha);
-    state.meta.sha = sha;
-    saveLocal();
-    setSyncStatus('ok', '已同步 '+new Date().toLocaleTimeString('zh-TW'));
-  }catch(e){
-    console.error(e);
-    if(!retrying && /does not match|409|422/i.test(e.message)){
-      try{
-        const remote = await ghGet();
-        if(remote && remote.data){
-          const keepSettings = state.settings;
-          const merged = mergeStateForConflict(state, remote.data);
-          state = { ...defaultState(), ...merged, settings: keepSettings, meta:{ sha: remote.sha, updatedAt: new Date().toISOString() } };
-          applyPrefsToState(); // 雲端合併後重新套用本機偏好，排序不被洗掉
-          saveLocal();
-          render();
-          await pushToGithub(true);
-          return;
-        }
-      }catch(e2){
-        console.error(e2);
+function backupLocalBeforeMerge(){
+  try{ localStorage.setItem('tj_state_backup_v1', JSON.stringify({at:new Date().toISOString(),state})); }catch(e){ console.error('本機備份失敗',e); }
+}
+async function pushToGithub(){
+  if(!ghConfigured()){ setSyncStatus('','未設定同步'); return; }
+  if(syncInFlight){ syncQueued=true; return; } // 推送中又有變更：排隊，推完再推一次，避免舊 sha 衝突
+  syncInFlight=true; syncFailed=false;
+  clearTimeout(pushTimer);
+  setSyncStatus('busy','同步中…');
+  let lastErr=null;
+  for(let attempt=0; attempt<3; attempt++){
+    try{
+      const payload={...state}; delete payload.settings; // never store token in the synced file
+      const sizeBytes=new Blob([JSON.stringify(payload)]).size;
+      if(sizeBytes>5*1024*1024 && !sizeWarningShown){
+        sizeWarningShown=true;
+        toast('提醒：資料檔已超過 5MB（主要是圖片），同步可能變慢。可到「設定 → 備份」壓縮舊圖片。',6000);
       }
+      const sha=await ghPut(payload, state.meta.sha);
+      state.meta.sha=sha; saveLocal();
+      const d=new Date();
+      setSyncStatus('ok','已同步 '+String(d.getHours()).padStart(2,'0')+':'+String(d.getMinutes()).padStart(2,'0'));
+      lastErr=null; break;
+    }catch(e){
+      lastErr=e; console.error(e);
+      if(/does not match|409|422/i.test(e.message) && attempt<2){
+        try{
+          setSyncStatus('busy','解決衝突中…');
+          const remote=await ghGet();
+          if(remote&&remote.data){
+            backupLocalBeforeMerge();
+            const keepSettings=state.settings;
+            const merged=mergeStateForConflict(state,remote.data);
+            state={...defaultState(),...merged,settings:keepSettings,meta:{sha:remote.sha,updatedAt:new Date().toISOString()}};
+            applyPrefsToState(); saveLocal(); render();
+            continue; // 合併後重推
+          }
+        }catch(e2){ console.error(e2); lastErr=e2; }
+      }
+      break;
     }
-    alert('推送失敗：'+e.message);
-    setSyncStatus('err', '同步失敗：'+e.message);
+  }
+  syncInFlight=false;
+  if(lastErr){
+    syncFailed=true;
+    setSyncStatus('err','同步失敗，點此重試');
+  }else if(syncQueued){
+    syncQueued=false; scheduleSync();
   }
 }
-
 async function pullFromGithub(silent){
   if(!ghConfigured()){ if(!silent) toast('請先在「設定」填入 GitHub 資訊'); return; }
-  setSyncStatus('busy', '讀取中…');
+  setSyncStatus('busy','讀取中…');
   try{
-    const remote = await ghGet();
-    if(remote && remote.data){
-      const keepSettings = state.settings;
-      state = { ...defaultState(), ...remote.data, settings: keepSettings, meta:{ sha: remote.sha, updatedAt: remote.data.meta?.updatedAt||null } };
-      applyPrefsToState(); // 雲端讀取後重新套用本機偏好，排序不被洗掉
-      saveLocal();
-      setSyncStatus('ok', '已從雲端讀取');
-      render();
-      if(!silent) toast('已從 GitHub 讀取最新資料');
-    } else {
-      setSyncStatus('', '雲端尚無資料，將於下次變更時建立');
+    const remote=await ghGet();
+    if(remote&&remote.data){
+      if(remote.sha===state.meta.sha){ setSyncStatus('ok','已是最新'); return; }
+      // 開頁/手動讀取一律合併而非整包覆蓋，本機未同步的變更不會被洗掉；合併前先備份本機 1 份
+      backupLocalBeforeMerge();
+      const keepSettings=state.settings;
+      const merged=mergeStateForConflict(state,remote.data);
+      state={...defaultState(),...merged,settings:keepSettings,meta:{sha:remote.sha,updatedAt:new Date().toISOString()}};
+      applyPrefsToState(); saveLocal(); render();
+      setSyncStatus('ok','已從雲端讀取');
+      if(!silent) toast('已從 GitHub 讀取並合併最新資料');
+      scheduleSync(); // 合併結果推回雲端，讓兩邊一致
+    }else{
+      setSyncStatus('','雲端尚無資料，將於下次變更時建立');
       if(!silent) toast('雲端還沒有資料檔，儲存任何一筆記錄後會自動建立');
     }
   }catch(e){
     console.error(e);
-    setSyncStatus('err', '讀取失敗：'+e.message);
+    syncFailed=true;
+    setSyncStatus('err','同步失敗，點此重試');
     if(!silent) toast('讀取失敗：'+e.message);
   }
 }
