@@ -4132,7 +4132,7 @@ const FA_DEFAULT_LEVELS = `37818,30分,今高37818
 36177,日K,多週期低點36177
 35779,60分,60分布林下軌
 35717,日K,日K布林下軌`;
-const FA_VERSION = 202612141; // 20261214 修復版：清除誤判的已到達紀錄
+const FA_VERSION = 202612142; // 20261214 修復版2：手動現價不再觸發打勾，重置誤判紀錄
 /* ---- 羊師傅盤前點位（Threads @mr.sheeptrader）----
    每日自動更新只要改 SHEEP_DEFAULT 內容並把 SHEEP_VERSION 加 1：
    使用者端載入時若存的 sheepVersion 較舊，會自動換成新點位（保留顯示開關），
@@ -4344,8 +4344,8 @@ function faReachedNow(fa, item){
   return spot===item.price;
 }
 function faIsReached(fa, item){
-  // 已到達只能來自明確種子標記或現價實際穿越的紀錄，
-  // 不能單憑現價位置推論（現價在點位上方不代表下方點位到過，反之亦然）
+  // 已到達只能來自明確種子標記（助理更新點位時給定），
+  // 手動輸入現價只是算距離用，絕不推論或寫入到達紀錄
   const key=item.key||faLevelKey(item.price,item.note);
   if((fa.reachedClearedKeys||[]).includes(key)) return false;
   return !!(fa.reachedLevels && fa.reachedLevels[key]);
@@ -4364,31 +4364,13 @@ function faUpdateReached(fa, groups){
   // 原地修改陣列：faState()/faGroups() 會產生 merged 物件，重新賦值會遺失
   for(let i=fa.reachedClearedKeys.length-1;i>=0;i--) if(!valid.has(fa.reachedClearedKeys[i])) fa.reachedClearedKeys.splice(i,1);
   if(fa.reachedClearedKeys.length!==clearedBefore) changed=true;
-  // 只有現價從上一個記錄價實際穿越點位，才算觸及證據並打勾；
-  // 載入頁面或現價停在點位某一側，都不能推論點位曾到達
+  // 不做任何自動打勾：手動輸入現價（可能填錯/試算/逐字輸入的中間值）
+  // 絕不寫入 reachedLevels。已到達只認種子標記，由助理更新點位時給定。
   const spot=+fa.spot||0;
-  const prevSpot=+fa.reachedLastSpot||0;
-  const crossed = prevSpot>0 && spot>0 && prevSpot!==spot;
-  const lo=Math.min(prevSpot,spot), hi=Math.max(prevSpot,spot);
   gs.forEach(g=>{
-    g.items.forEach(item=>{
-      const key=item.key||faLevelKey(item.price,item.note);
-      const touched = crossed && item.price>=lo && item.price<=hi;
-      if(touched){
-        if(!fa.reachedLevels[key] && !fa.reachedClearedKeys.includes(key)){
-          fa.reachedLevels[key]={price:item.price, label:item.note, side:faItemSide(fa,item), at:new Date().toISOString()};
-          changed=true;
-        }
-      }else if(fa.reachedClearedKeys.includes(key) && Math.abs(spot-item.price)>(+fa.tol||60)){
-        // 清除後現價已離開該點位，重新武裝，下次穿越會再打勾
-        fa.reachedClearedKeys.splice(fa.reachedClearedKeys.indexOf(key),1);
-        changed=true;
-      }
-    });
     g.reached=g.items.some(item=>faIsReached(fa,item));
     g.reachedNow=g.items.some(item=>faIsReached(fa,item) && Math.abs(spot-item.price)<=(+fa.tol||60));
   });
-  if(spot>0 && fa.reachedLastSpot!==spot){ fa.reachedLastSpot=spot; changed=true; }
   return changed;
 }
 function faClearReached(){
@@ -4604,7 +4586,7 @@ function renderFuturesAnalysis(){
       <div>近端壓力高點<b style="color:#e08a3c" id="faRangeRes">37,430</b></div>
     </div>
     <div class="grid2" style="margin-top:14px;">
-      <div class="field"><label>換算現價（自己填盤中價）</label><input type="number" value="${fa.spot}" oninput="faSetNum('spot',this)"></div>
+      <div class="field"><label>手動輸入現價（算距離用，不影響打勾）</label><input type="number" value="${fa.spot}" oninput="faSetNum('spot',this)"></div>
       <div class="field"><label>&nbsp;</label><button class="ghost-btn" onclick="faSet('spot',37110);render();">回到快照 37,110</button></div>
     </div>
     <div class="hint" id="faSpotNote" style="font-size:13px;"></div>
