@@ -1527,6 +1527,9 @@ function tradeNetAmount(t){
 function tradeExitDate(t){
   return t.exitDate || t.date;
 }
+function tradeDateAnomaly(t){ return !!(t.exitDate && t.date && t.exitDate < t.date); }
+/* 歸日：正常以出場日；出場早於進場（填反）以進場日歸類，避免紀錄默默消失或跑到別天 */
+function tradeBookDate(t){ return tradeDateAnomaly(t) ? t.date : tradeExitDate(t); }
 let editingTradeId = null;
 
 let futuresDateFrom = '';
@@ -1853,6 +1856,9 @@ function saveTrade(){
     trailStartPts:num(g('t_trail_start')), trailBackPts:num(g('t_trail_back')),
     note:g('t_note')
   };
+  if(record.exitDate && record.date && record.exitDate < record.date){
+    if(!confirm('出場日期早於進場日期，日期可能填反了。仍要儲存嗎？（總表會先以進場日歸類並標示異常）')) return;
+  }
   if(editingTradeId){
     const idx = curTrades().findIndex(t=>t.id===editingTradeId);
     if(idx>-1) curTrades()[idx] = {...curTrades()[idx], ...record};
@@ -2654,7 +2660,7 @@ function renderCalendar(){
   const days = {}, total = {n:0,lots:0,pts:0,net:0};
   state[calMode==='sim'?'simTrades':'trades'].forEach(t=>{
     if(isTradeOpen(t)) return;
-    const d = tradeExitDate(t);
+    const d = tradeBookDate(t);
     if(!d || !d.startsWith(ym)) return;
     const r = days[d] || (days[d]={n:0,lots:0,pts:0,net:0,list:[]});
     [r,total].forEach(x=>{ x.n++; x.lots+=closedLots(t); x.pts+=tradePoints(t); x.net+=tradeNetAmount(t); });
@@ -2687,7 +2693,7 @@ function renderCalendar(){
     <div class="cal">${cells}</div>
   </div>
   ${sel? `<div class="card"><h2>${calDay} 明細</h2>${sel.list.map(t=>`
-    <div class="kv"><span>${t.session}・${getProduct(t).name}・${t.direction} ${closedLots(t)}口</span><span class="v" style="color:${pnlColor(tradeNetAmount(t))}">${signed(tradeNetAmount(t))}</span></div>`).join('')}</div>` : ''}
+    <div class="kv"><span>${t.session}・${getProduct(t).name}・${t.direction} ${closedLots(t)}口${tradeDateAnomaly(t)?' <span style="color:var(--green);font-weight:700;">⚠ 出場日早於進場日，請編輯修正</span>':''}</span><span class="v" style="color:${pnlColor(tradeNetAmount(t))}">${signed(tradeNetAmount(t))}</span></div>`).join('')}</div>` : ''}
   <div class="card">
     <h2>每日總表（${calMode==='sim'?'模擬':'實單'}）</h2>
     ${dates.length? `<table class="sum"><tr><th>日期</th><th>筆</th><th>口數</th><th>點數</th><th>淨損益</th></tr>
