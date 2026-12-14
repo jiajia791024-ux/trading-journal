@@ -159,6 +159,13 @@
   .fa-level .note{font-size:12px;color:var(--sub);margin-top:3px;line-height:1.5;}
   .fa-level .dist{text-align:right;font-family:var(--mono);font-size:13px;}
   .fa-level .dist span{display:block;font-size:11px;color:var(--sub);}
+  .fa-level.reached{opacity:.78;}
+  .fa-level.reached .name,.fa-level.reached .p{text-decoration:line-through;text-decoration-thickness:1px;text-decoration-color:color-mix(in srgb, var(--green) 65%, transparent);}
+  .fa-check{display:inline-block;margin-left:6px;padding:1px 8px;border-radius:999px;background:color-mix(in srgb, var(--green) 18%, transparent);color:var(--green);font-size:11px;font-weight:800;white-space:nowrap;vertical-align:middle;}
+  .kv.reached{opacity:.78;}
+  .kv.reached b{text-decoration:line-through;text-decoration-thickness:1px;}
+  .fa-reached-summary{margin-top:10px;font-size:13px;line-height:1.7;}
+  .fa-reached-summary:empty{display:none;}
   .fa-strength{display:inline-flex;gap:3px;margin:0 8px;vertical-align:middle;}
   .fa-strength i{width:14px;height:5px;border-radius:3px;background:var(--line);display:block;}
   .fa-level.res .fa-strength i.on{background:#e08a3c;}
@@ -4092,18 +4099,18 @@ const FA_VERSION = 20261212;
    每日自動更新只要改 SHEEP_DEFAULT 內容並把 SHEEP_VERSION 加 1：
    使用者端載入時若存的 sheepVersion 較舊，會自動換成新點位（保留顯示開關），
    同版本內使用者手動編輯的內容不會被覆蓋。 */
-const SHEEP_VERSION = 1;
+const SHEEP_VERSION = 2;
 const SHEEP_DEFAULT = {
-  dateLabel:'1211盤前',
-  updatedAt:'1211盤前貼文',
-  url:'https://www.threads.com/@mr.sheeptrader/post/DgyeBs0EzMQ',
-  summary:'先看 37,100 能不能守住；短線若頂回 37,550–37,700，才有反彈機會；37,100 續破，下方依序看 36,600、35,800。',
+  dateLabel:'1214盤前',
+  updatedAt:'1214盤前貼文',
+  url:'https://www.threads.com/@mr.sheeptrader/post/Dg6MMcIkyKZ',
+  summary:'夜盤反彈到 37,499 附近；今天先看 37,550 能否站上續強，站穩上方看收復 38,450；若跌回 37,300 以下短線轉弱，下方回測 37,000、36,600。',
   levels:[
-    {price:37700, label:'反彈區上緣', role:'反彈區'},
-    {price:37550, label:'反彈區下緣', role:'反彈區'},
-    {price:37100, label:'關鍵守位', role:'守位'},
-    {price:36600, label:'下方目標', role:'下方目標'},
-    {price:35800, label:'下方目標', role:'下方目標'},
+    {price:38450, label:'上方收復目標', role:'上方目標'},
+    {price:37550, label:'續強站上門檻', role:'壓力/守位'},
+    {price:37300, label:'跌破轉弱門檻', role:'守位'},
+    {price:37000, label:'下方回測', role:'下方目標'},
+    {price:36600, label:'下方回測/支撐', role:'下方目標'},
   ]
 };
 function sheepDefault(){ return {...JSON.parse(JSON.stringify(SHEEP_DEFAULT)), sheepVersion:SHEEP_VERSION, show:true}; }
@@ -4134,6 +4141,7 @@ function sheepNormalize(saved){
 }
 function faDefaults(){ return { version:FA_VERSION, spot:37380, tol:60, fibHigh:39754, fibLow:36177, fibOn:true,
   levelsText:FA_DEFAULT_LEVELS, tfFilter:'', sheep:sheepDefault(),
+  reachedLevels:{}, reachedClearedKeys:[], reachedAnchorSpot:37380,
   equity:500000, riskPct:2, stop:120, mult:10, initial:20000, maint:15000 }; }
 function faState(){
   if(!state.futuresAnalysis || typeof state.futuresAnalysis!=='object'){
@@ -4141,6 +4149,7 @@ function faState(){
   }else{
     const saved = state.futuresAnalysis;
     const merged = {...faDefaults(), ...saved};
+    const sheepIsNewVersion = !!(saved.sheep && typeof saved.sheep==='object' && (+saved.sheep.sheepVersion||0) < SHEEP_VERSION);
     if((+saved.version||0) < FA_VERSION){
       // 版本遷移（只做一次）：新快照覆蓋價位相關欄位，保留計算機等個人設定
       const d = faDefaults();
@@ -4150,7 +4159,20 @@ function faState(){
       merged.fibHigh = d.fibHigh;
       merged.fibLow = d.fibLow;
       merged.fibOn = d.fibOn;
+      // 新一版點位重新計算到達打勾，清除舊 reached 紀錄
+      merged.reachedLevels = {};
+      merged.reachedClearedKeys = [];
+      merged.reachedAnchorSpot = d.spot;
       // equity/riskPct/stop/mult/initial/maint/tol/tfFilter 沿用 merged（使用者原設定）
+    }
+    if(!merged.reachedLevels || typeof merged.reachedLevels!=='object' || Array.isArray(merged.reachedLevels)) merged.reachedLevels={};
+    if(!Array.isArray(merged.reachedClearedKeys)) merged.reachedClearedKeys=[];
+    merged.reachedClearedKeys=[...new Set(merged.reachedClearedKeys.map(String))];
+    if(!( +merged.reachedAnchorSpot>0)) merged.reachedAnchorSpot=+merged.spot||37380;
+    if(sheepIsNewVersion){
+      // 羊師傅換新一天點位：只清羊師傅的到達紀錄，其他點位保留
+      Object.keys(merged.reachedLevels).forEach(k=>{ if(k.startsWith('sheep|')) delete merged.reachedLevels[k]; });
+      merged.reachedClearedKeys=merged.reachedClearedKeys.filter(k=>!k.startsWith('sheep|'));
     }
     // 羊師傅點位獨立版本遷移：新版覆蓋點位，同版保留使用者手動編輯
     merged.sheep = sheepNormalize(saved.sheep);
@@ -4255,6 +4277,80 @@ function saPaintShortcuts(){
 function faSave(){ saveLocal(); scheduleSync(); }
 function faFmt(n,d){ d=d||0; return isFinite(n) ? Number(n).toLocaleString('zh-TW',{minimumFractionDigits:d,maximumFractionDigits:d}) : '—'; }
 function faEsc(t){ return String(t==null?'':t).replace(/[&<>"']/g, c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c])); }
+/* ---- 到達打勾 ✅ ----
+   壓力點位：現價 >= 點位價視為到達；支撐點位：現價 <= 點位價視為到達。
+   價位帶任一點位到達（即碰到帶的近端邊緣）整帶打勾。
+   點位是壓力或支撐，以快照錨點價 reachedAnchorSpot 判斷（羊師傅依角色判斷），
+   所以現價穿越後不會把支撐誤判成已到達的壓力。曾到達會保留，現價離開不消失。 */
+function faLevelKey(price, note){ return price+'|'+note; }
+function faSheepKey(x){ return 'sheep|'+x.price+'|'+x.label; }
+function faItemSide(fa, item){
+  if(item.tf==='羊師傅') return /反彈|壓力|上方/.test(item.role||item.note||'') ? 'res' : 'sup';
+  const anchor=+fa.reachedAnchorSpot||37380;
+  if(item.price>anchor) return 'res';
+  if(item.price<anchor) return 'sup';
+  return 'at';
+}
+function faReachedNow(fa, item){
+  const spot=+fa.spot||0, side=faItemSide(fa,item);
+  if(side==='res') return spot>=item.price;
+  if(side==='sup') return spot<=item.price;
+  return spot===item.price;
+}
+function faIsReached(fa, item){
+  const key=item.key||faLevelKey(item.price,item.note);
+  if(fa.reachedLevels && fa.reachedLevels[key]) return true;
+  if((fa.reachedClearedKeys||[]).includes(key)) return false;
+  return faReachedNow(fa,item);
+}
+function faUpdateReached(fa, groups){
+  if(!fa.reachedLevels || typeof fa.reachedLevels!=='object') fa.reachedLevels={};
+  if(!Array.isArray(fa.reachedClearedKeys)) fa.reachedClearedKeys=[];
+  const gs=groups||faGroups().groups;
+  let changed=false;
+  // 清理手動編輯後已不存在的點位 key（羊師傅關閉顯示時仍保留其紀錄）
+  const valid=new Set();
+  gs.forEach(g=>g.items.forEach(x=>valid.add(x.key||faLevelKey(x.price,x.note))));
+  ((fa.sheep&&fa.sheep.levels)||[]).forEach(x=>valid.add(faSheepKey(x)));
+  Object.keys(fa.reachedLevels).forEach(k=>{ if(!valid.has(k)){ delete fa.reachedLevels[k]; changed=true; } });
+  const clearedBefore=fa.reachedClearedKeys.length;
+  // 原地修改陣列：faState()/faGroups() 會產生 merged 物件，重新賦值會遺失
+  for(let i=fa.reachedClearedKeys.length-1;i>=0;i--) if(!valid.has(fa.reachedClearedKeys[i])) fa.reachedClearedKeys.splice(i,1);
+  if(fa.reachedClearedKeys.length!==clearedBefore) changed=true;
+  gs.forEach(g=>{
+    g.items.forEach(item=>{
+      const key=item.key||faLevelKey(item.price,item.note);
+      if(faReachedNow(fa,item)){
+        if(!fa.reachedLevels[key] && !fa.reachedClearedKeys.includes(key)){
+          fa.reachedLevels[key]={price:item.price, label:item.note, side:faItemSide(fa,item), at:new Date().toISOString()};
+          changed=true;
+        }
+      }else if(fa.reachedClearedKeys.includes(key)){
+        // 清除後現價已離開該點位，重新武裝，下次再到達會再打勾
+        fa.reachedClearedKeys.splice(fa.reachedClearedKeys.indexOf(key),1);
+        changed=true;
+      }
+    });
+    g.reached=g.items.some(item=>!!fa.reachedLevels[item.key||faLevelKey(item.price,item.note)]);
+    g.reachedNow=g.items.some(item=>faReachedNow(fa,item) && !fa.reachedClearedKeys.includes(item.key||faLevelKey(item.price,item.note)));
+  });
+  return changed;
+}
+function faClearReached(){
+  const fa=faState();
+  fa.reachedClearedKeys=[...new Set([...(fa.reachedClearedKeys||[]), ...Object.keys(fa.reachedLevels||{})])];
+  fa.reachedLevels={};
+  faSave(); faPaint();
+  if(typeof toast==='function') toast('已清除到達紀錄');
+}
+function faReachedSummaryHtml(fa){
+  const byPrice=new Map();
+  Object.values(fa.reachedLevels||{}).forEach(r=>{ if(r&&+r.price>0) byPrice.set(+r.price,r); });
+  if(!byPrice.size) return '';
+  const prices=[...byPrice.keys()].sort((a,b)=>b-a);
+  const shown=prices.slice(0,8).map(pr=>faFmt(pr)+' ✅').join('、');
+  return '已到達：'+shown+(prices.length>8?' 等共 '+prices.length+' 個點位':'');
+}
 function faSet(key, val){ const fa=faState(); fa[key]=val; faSave(); faPaint(); }
 function faSetNum(key, el){ faSet(key, +el.value||0); }
 function sheepSetShow(show){ const fa=faState(); fa.sheep.show=!!show; faSave(); render(); }
@@ -4273,9 +4369,12 @@ function sheepCardHtml(fa){
   const sheep=fa.sheep||sheepDefault();
   const url=/^https:\/\//.test(sheep.url||'') ? sheep.url : '#';
   const rows=(sheep.levels||[]).map(x=>{
+    const item={price:+x.price, tf:'羊師傅', role:x.role, note:'羊師傅 '+x.label+'（'+x.role+'）', key:faSheepKey(x)};
+    const reached=faIsReached(fa,item);
     const dist=x.price>=fa.spot ? '+'+faFmt(x.price-fa.spot) : '−'+faFmt(fa.spot-x.price);
-    return '<div class="kv"><span><b style="font-family:var(--mono);">'+faFmt(x.price)+'</b> '+faEsc(x.label)
-      +' <span class="pill">'+faEsc(x.role)+'</span></span><span class="v">距現價 '+dist+' 點</span></div>';
+    return '<div class="kv'+(reached?' reached':'')+'" data-sheep-key="'+faEsc(item.key)+'"><span><b style="font-family:var(--mono);">'+faFmt(x.price)+'</b> '+faEsc(x.label)
+      +' <span class="pill">'+faEsc(x.role)+'</span><span class="fa-check-slot">'+(reached?'<span class="fa-check">✅ 已到達</span>':'')+'</span></span>'
+      +'<span class="v" data-sheep-dist>'+(reached?'✅ 已到達':'距現價 '+dist+' 點')+'</span></div>';
   }).join('');
   return '<div class="card">'
     +'<h2>🐑 羊師傅盤前點位 <span class="pill">'+faEsc(sheep.dateLabel)+'</span></h2>'
@@ -4300,14 +4399,15 @@ function sheepCardHtml(fa){
 function faGroups(){
   const fa=faState(), spot=+fa.spot||0, tol=+fa.tol||60;
   const rows=String(fa.levelsText||'').trim().split('\n').map(line=>{
-    const p=line.split(','); return {price:+p[0], tf:(p[1]||'').trim(), note:p.slice(2).join(',').trim()};
+    const p=line.split(','); const r={price:+p[0], tf:(p[1]||'').trim(), note:p.slice(2).join(',').trim()};
+    r.key=faLevelKey(r.price,r.note); return r;
   }).filter(r=>r.price>0);
   const fibLevels=[0.236,0.382,0.5,0.618,0.786].map(f=>({f, price:Math.round((+fa.fibLow||0)+((+fa.fibHigh||0)-(+fa.fibLow||0))*f)}));
   if(fa.fibOn && (+fa.fibHigh)>(+fa.fibLow)){
-    fibLevels.forEach(x=>rows.push({price:x.price, tf:'斐波', note:'斐波 '+x.f+' 回撤 '+faFmt(x.price)}));
+    fibLevels.forEach(x=>{ const note='斐波 '+x.f+' 回撤 '+faFmt(x.price); rows.push({price:x.price, tf:'斐波', note, key:faLevelKey(x.price,note)}); });
   }
   if(fa.sheep && fa.sheep.show!==false){
-    (fa.sheep.levels||[]).forEach(x=>rows.push({price:+x.price, tf:'羊師傅', note:'羊師傅 '+x.label+'（'+x.role+'）'}));
+    (fa.sheep.levels||[]).forEach(x=>rows.push({price:+x.price, tf:'羊師傅', role:x.role, note:'羊師傅 '+x.label+'（'+x.role+'）', key:faSheepKey(x)}));
   }
   rows.sort((a,b)=>b.price-a.price);
   const groups=[];
@@ -4338,7 +4438,9 @@ function faBandName(lo,hi){
 }
 function faPaint(){
   const map=document.getElementById('faLevelMap'); if(!map) return;
-  const fa=faState(); const {spot, groups, fibLevels}=faGroups();
+  const {spot, groups, fibLevels}=faGroups();
+  const fa=faState(); // faGroups 內部會再 faState()，之後取的才是 state 目前物件
+  if(faUpdateReached(fa, groups)) faSave();
   const shown=fa.tfFilter ? groups.filter(g=>g.tfs.includes(fa.tfFilter)) : groups;
   // snapshot / range / verdict
   const supBand=groups.find(g=>g.lo<=37041&&g.hi>=37041) || groups.filter(g=>!g.isRes).sort((a,b)=>b.hi-a.hi)[0];
@@ -4353,9 +4455,24 @@ function faPaint(){
   const nearRes=groups.filter(g=>g.isRes).sort((a,b)=>a.lo-b.lo)[0];
   const nearSup=groups.filter(g=>!g.isRes).sort((a,b)=>b.hi-a.hi)[0];
   if(nearRes&&nearSup){
-    set('faVerdictText','離最近壓力下緣約 '+faFmt(nearRes.lo-spot)+' 點，離最近支撐上緣約 '+faFmt(spot-nearSup.hi)+' 點——短線反彈強但 KD 高檔、日線仍向下，不在這裡追高。');
-    set('faSpotNote','上方最近壓力 '+faFmt(nearRes.lo)+'–'+faFmt(nearRes.hi)+'，還差 '+faFmt(nearRes.lo-spot)+' 點；下方最近支撐 '+faFmt(nearSup.lo)+'–'+faFmt(nearSup.hi)+'，回落 '+faFmt(spot-nearSup.hi)+' 點。');
+    set('faVerdictText','離最近壓力下緣約 '+faFmt(Math.max(0,nearRes.lo-spot))+' 點，離最近支撐上緣約 '+faFmt(Math.max(0,spot-nearSup.hi))+' 點——短線反彈強但 KD 高檔、日線仍向下，不在這裡追高。');
+    set('faSpotNote','上方最近壓力 '+faFmt(nearRes.lo)+'–'+faFmt(nearRes.hi)+'，還差 '+faFmt(Math.max(0,nearRes.lo-spot))+' 點；下方最近支撐 '+faFmt(nearSup.lo)+'–'+faFmt(nearSup.hi)+'，回落 '+faFmt(Math.max(0,spot-nearSup.hi))+' 點。');
   }
+  const sumEl=document.getElementById('faReachedSummary');
+  if(sumEl) sumEl.innerHTML=faReachedSummaryHtml(fa);
+  // 羊師傅卡即時打勾（不重繪整張卡，避免手動編輯時失去焦點）
+  document.querySelectorAll('[data-sheep-key]').forEach(row=>{
+    const key=row.getAttribute('data-sheep-key');
+    const lvl=((fa.sheep&&fa.sheep.levels)||[]).find(x=>faSheepKey(x)===key);
+    if(!lvl) return;
+    const item={price:+lvl.price, tf:'羊師傅', role:lvl.role, note:'羊師傅 '+lvl.label+'（'+lvl.role+'）', key};
+    const reached=faIsReached(fa,item);
+    row.classList.toggle('reached', reached);
+    const slot=row.querySelector('.fa-check-slot');
+    if(slot) slot.innerHTML=reached?'<span class="fa-check">✅ 已到達</span>':'';
+    const distEl=row.querySelector('[data-sheep-dist]');
+    if(distEl) distEl.textContent=reached?'✅ 已到達':('距現價 '+(lvl.price>=spot?'+'+faFmt(lvl.price-spot):'−'+faFmt(spot-lvl.price))+' 點');
+  });
   // level map
   let html='', inserted=false;
   const spotRow='<div class="fa-spotrow"><div class="p">'+faFmt(spot)+'</div><div class="name">現價位置（00:40 快照）— 上方先看 37,462–37,487 壓力，下方先看 EMA 支撐帶</div><div style="text-align:right;font-size:11px;color:#c8d2dc;">壓力在上・支撐在下</div></div>';
@@ -4366,12 +4483,16 @@ function faPaint(){
     const range=g.lo===g.hi?faFmt(g.lo):faFmt(g.lo)+'–'+faFmt(g.hi);
     const hl=(g.lo>=37400&&g.lo<37600)?' hl-res':(g.lo>=36900&&g.lo<37200)?' hl-sup':'';
     const dist=g.isRes?'+'+faFmt(g.lo-spot):'−'+faFmt(spot-g.hi);
-    html+='<div class="fa-level '+(g.isRes?'res':'sup')+hl+'">'
+    html+='<div class="fa-level '+(g.isRes?'res':'sup')+hl+(g.reached?' reached':'')+'">'
       +'<div class="p">'+range+'</div>'
       +'<div><div class="name">'+faBandName(g.lo,g.hi)+'<span class="fa-strength">'+bars+'</span>'
-      +g.tfs.map(t=>'<span class="pill">'+faEsc(t==='日K'?'日線':t)+'</span>').join('')+'</div>'
+      +g.tfs.map(t=>'<span class="pill">'+faEsc(t==='日K'?'日線':t)+'</span>').join('')
+      +(g.reached?'<span class="fa-check">✅ 已到達</span>':'')+'</div>'
       +'<div class="note">'+faEsc(g.items.map(x=>x.note).join('；'))+'</div></div>'
-      +'<div class="dist"><b>'+dist+' 點</b><span>'+(g.isRes?'到下緣':'到上緣')+'</span></div></div>';
+      +'<div class="dist">'+(g.reached
+          ? '<b>✅ 已到達</b><span>'+(g.reachedNow?'現價已到達':'曾到達，保留打勾')+'</span>'
+          : '<b>'+dist+' 點</b><span>'+(g.isRes?'到下緣':'到上緣')+'</span>')
+      +'</div></div>';
   });
   if(!inserted) html+=spotRow;
   map.innerHTML=html||'<div class="empty">此週期目前沒有點位。</div>';
@@ -4430,12 +4551,14 @@ function renderFuturesAnalysis(){
       <div class="field"><label>&nbsp;</label><button class="ghost-btn" onclick="faSet('spot',37380);render();">回到快照 37,380</button></div>
     </div>
     <div class="hint" id="faSpotNote" style="font-size:13px;"></div>
+    <div class="fa-reached-summary" id="faReachedSummary"></div>
   </div>
 
   ${sheepCardHtml(fa)}
 
   <div class="card">
     <h2>價位地圖 — 壓力在上、支撐在下，橫條越滿共振越強</h2>
+    <div class="hint" style="margin-bottom:8px;">現價到達過的點位會打勾 ✅ 並保留，現價離開也不消失。 <button class="ghost-btn" style="width:auto;padding:4px 12px;" onclick="faClearReached()">清除到達紀錄</button></div>
     <div class="fa-filter">${filters.map(f=>`<span class="chip ${fa.tfFilter===f?'gold-on':''}" onclick="faSet('tfFilter','${f}');render();">${f===''?'全部':(f==='日K'?'日線':f)}</span>`).join('')}</div>
     <div id="faLevelMap"></div>
   </div>
