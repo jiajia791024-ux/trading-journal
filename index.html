@@ -312,6 +312,21 @@
   body[data-macaron-theme="game"] .cal-d{border:2px solid var(--text);border-radius:12px;background:#fff;}
   body[data-macaron-theme="game"] .mon-alert{border-width:2.5px;border-radius:18px;}
 
+  /* --- macaron 主題選中狀態修復 ---
+     主題 .chip/.pill/.cal-d 規則特異性高於基礎 .chip.red-on 等，
+     會蓋掉多/空選中色（點了有反應但看不見）。以下以更高特異性恢復。 */
+  body[data-macaron-theme] .chip{cursor:pointer;}
+  body[data-macaron-theme] .chip.red-on{background:var(--red);border-color:var(--red);border-style:solid;color:#fff;font-weight:800;}
+  body[data-macaron-theme] .chip.green-on{background:var(--green);border-color:var(--green);border-style:solid;color:#fff;font-weight:800;}
+  body[data-macaron-theme] .chip.gold-on{border-style:solid;font-weight:800;}
+  body[data-macaron-theme="game"] .chip.red-on{background:var(--red);color:#fff;}
+  body[data-macaron-theme="game"] .chip.green-on{background:var(--green);color:#fff;}
+  body[data-macaron-theme] .pill.long{background:var(--red-dim);color:var(--red);}
+  body[data-macaron-theme] .pill.short{background:var(--green-dim);color:var(--green);}
+  body[data-macaron-theme] .cal-d.win{background:var(--red-dim);}
+  body[data-macaron-theme] .cal-d.lose{background:var(--green-dim);}
+  body[data-macaron-theme] .cal-d.sel{border-color:var(--gold);border-style:solid;box-shadow:0 0 0 2px var(--gold-dim);}
+
 </style>
 </head>
 <body>
