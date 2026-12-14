@@ -2546,7 +2546,21 @@ function tsmcMigrate(){
   });
   state.tsmcLog = state.tsmcLog.filter(r=>!r.slot);
 }
-function tsmcSorted(){ tsmcMigrate(); return [...state.tsmcLog].sort((a,b)=>b.date.localeCompare(a.date)); }
+/* 台積電量自動更新種子：排程每日更新 TSMC_SEED 並把 TSMC_SEED_VERSION 加1，
+   載入時依日期合併進 tsmcLog（只補/更新種子欄位，不覆蓋使用者 ai 判讀）。
+   欄位：date, est10(10點估量張), v10(10點累積量張), chg10, close(收盤量張), chg, idx */
+const TSMC_SEED_VERSION = 1;
+const TSMC_SEED = [];
+function tsmcApplySeed(){
+  if((+state.settings.tsmcSeedVersion||0) >= TSMC_SEED_VERSION) return;
+  TSMC_SEED.forEach(sd=>{
+    let t = state.tsmcLog.find(x=>x.date===sd.date && !x.slot);
+    if(!t){ t={id:uid(), date:sd.date, ai:''}; state.tsmcLog.push(t); }
+    ['est10','v10','chg10','close','chg','idx'].forEach(k=>{ if(sd[k]!==undefined && sd[k]!==null) t[k]=sd[k]; });
+  });
+  state.settings.tsmcSeedVersion = TSMC_SEED_VERSION;
+}
+function tsmcSorted(){ tsmcMigrate(); tsmcApplySeed(); return [...state.tsmcLog].sort((a,b)=>b.date.localeCompare(a.date)); }
 function tsmcRatio(r, k){
   const prev = tsmcSorted().filter(x=>x.date<r.date && x[k]>0).slice(0,7);
   if(!prev.length || !(r[k]>0)) return '—';
