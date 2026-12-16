@@ -2549,8 +2549,8 @@ function tsmcMigrate(){
 /* 台積電量自動更新種子：排程每日更新 TSMC_SEED 並把 TSMC_SEED_VERSION 加1，
    載入時依日期合併進 tsmcLog（只補/更新種子欄位，不覆蓋使用者 ai 判讀）。
    欄位：date, est10(10點估量張), v10(10點累積量張), chg10, close(收盤量張), chg, idx */
-const TSMC_SEED_VERSION = 3;
-const TSMC_SEED = [{date:'2026-12-14', close:26699, chg:1.99, idx:0.58},{date:'2026-12-15', est10:33221, v10:12624, chg10:-2.44}];
+const TSMC_SEED_VERSION = 5;
+const TSMC_SEED = [{date:'2026-12-14', close:26699, chg:1.99, idx:0.58},{date:'2026-12-15', est10:33221, v10:12624, chg10:-2.44, close:32245, chg:-2.44, idx:-2.50},{date:'2026-12-16', est10:28832, v10:10956, chg10:-1.50}];
 function tsmcApplySeed(){
   if((+state.settings.tsmcSeedVersion||0) >= TSMC_SEED_VERSION) return;
   TSMC_SEED.forEach(sd=>{
@@ -4284,19 +4284,20 @@ const FA_VERSION = 202612151; // 20261215 11:49 更新：跌破36,600續弱，�
    每日自動更新只要改 SHEEP_DEFAULT 內容並把 SHEEP_VERSION 加 1：
    使用者端載入時若存的 sheepVersion 較舊，會自動換成新點位（保留顯示開關），
    同版本內使用者手動編輯的內容不會被覆蓋。 */
-const SHEEP_VERSION = 3;
+const SHEEP_VERSION = 4;
 const SHEEP_DEFAULT = {
-  dateLabel:'1215盤前',
-  updatedAt:'1215盤前貼文',
-  url:'https://www.threads.com/@mr.sheeptrader/post/Dg8xS8OkuAw',
-  summary:'夜盤未過 37,550 壓力，回落至 36,600 附近（低 36,593）。今日以 37,000 為分界：守住看震盪推回 37,550；站不上 37,000 且再破 36,600，下方留意 35,800、35,500、35,000。',
+  dateLabel:'1216盤前',
+  updatedAt:'1216盤前貼文（12/16 中午補更新）',
+  url:'https://www.threads.com/@mr.sheeptrader/post/Dg_V-jZE1eZ',
+  summary:'昨規劃破 36,600 往 35,800 已驗證，夜盤低 35,730，下方預期還有 35,500、35,000。今日看 35,500 站不站得住：回到 35,800 才有反彈機會，站上 36,000 短線轉強；跌破 35,500 看 35,000–35,150 能否守住（60K 力道滿足區），再破 35,000 偏壓低結算，下探 34,600、34,000。',
   levels:[
-    {price:37550, label:'推回震盪目標/壓力', role:'壓力/上方目標'},
-    {price:37000, label:'今日分界守位', role:'守位'},
-    {price:36600, label:'下方支撐/破位門檻', role:'守位/下方目標'},
-    {price:35800, label:'破36600下方留意', role:'下方目標'},
-    {price:35500, label:'破36600下方留意', role:'下方目標'},
-    {price:35000, label:'破36600下方留意', role:'下方目標'},
+    {price:36000, label:'站上短線轉強', role:'壓力/上方目標'},
+    {price:35800, label:'回到才有反彈機會', role:'壓力/上方目標'},
+    {price:35500, label:'今日觀察守位', role:'守位'},
+    {price:35150, label:'35000–35150守區上緣', role:'守位/下方目標'},
+    {price:35000, label:'破掉偏壓低結算', role:'守位/下方目標'},
+    {price:34600, label:'破35000下探', role:'下方目標'},
+    {price:34000, label:'破35000下探', role:'下方目標'},
   ]
 };
 function sheepDefault(){ return {...JSON.parse(JSON.stringify(SHEEP_DEFAULT)), sheepVersion:SHEEP_VERSION, show:true}; }
