@@ -4273,20 +4273,18 @@ const FA_VERSION = 202612161; // 20261216 15:34 更新：V轉反彈站回36,000�
    每日自動更新只要改 SHEEP_DEFAULT 內容並把 SHEEP_VERSION 加 1：
    使用者端載入時若存的 sheepVersion 較舊，會自動換成新點位（保留顯示開關），
    同版本內使用者手動編輯的內容不會被覆蓋。 */
-const SHEEP_VERSION = 4;
+const SHEEP_VERSION = 5;
 const SHEEP_DEFAULT = {
-  dateLabel:'1216盤前',
-  updatedAt:'1216盤前貼文（12/16 中午補更新）',
-  url:'https://www.threads.com/@mr.sheeptrader/post/Dg_V-jZE1eZ',
-  summary:'昨規劃破 36,600 往 35,800 已驗證，夜盤低 35,730，下方預期還有 35,500、35,000。今日看 35,500 站不站得住：回到 35,800 才有反彈機會，站上 36,000 短線轉強；跌破 35,500 看 35,000–35,150 能否守住（60K 力道滿足區），再破 35,000 偏壓低結算，下探 34,600、34,000。',
+  dateLabel:'1217盤前',
+  updatedAt:'1217盤前貼文（12/17 早上更新）',
+  url:'https://www.threads.com/@mr.sheeptrader/post/DhB5kc3E52T',
+  summary:'昨規劃破 35,800 往 35,000 已走完，最低 34,815，之後一路站回先前下殺途中提過的位置，夜盤尾盤收上 37,550–37,700。今日重點看 37,550–37,700 守不守得住：守住並續強，上方依序挑戰收復 38,000、38,450、38,900；概念是撐壓轉換——先前怎麼跌下來，就沿同樣位置怎麼站回去。',
   levels:[
-    {price:36000, label:'站上短線轉強', role:'壓力/上方目標'},
-    {price:35800, label:'回到才有反彈機會', role:'壓力/上方目標'},
-    {price:35500, label:'今日觀察守位', role:'守位'},
-    {price:35150, label:'35000–35150守區上緣', role:'守位/下方目標'},
-    {price:35000, label:'破掉偏壓低結算', role:'守位/下方目標'},
-    {price:34600, label:'破35000下探', role:'下方目標'},
-    {price:34000, label:'破35000下探', role:'下方目標'},
+    {price:38900, label:'續強挑戰收復', role:'壓力/上方目標'},
+    {price:38450, label:'續強挑戰收復', role:'壓力/上方目標'},
+    {price:38000, label:'續強先挑戰收復', role:'壓力/上方目標'},
+    {price:37700, label:'37550–37700守區上緣', role:'守位'},
+    {price:37550, label:'今日觀察守位下緣', role:'守位'},
   ]
 };
 function sheepDefault(){ return {...JSON.parse(JSON.stringify(SHEEP_DEFAULT)), sheepVersion:SHEEP_VERSION, show:true}; }
