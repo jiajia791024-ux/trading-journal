@@ -4254,21 +4254,22 @@ function setMacaronTheme(key){
 }
 
 /* ---------------- 期貨分析 / 股票分析（新增分頁） ---------------- */
-const FA_DEFAULT_LEVELS = `37809,日K,日EMA10壓力37809
-37712,60分,前高37712
-37435,30分,30分上方目標37435
-37266,30分,30分布林上37266
-37112,日K,日EMA5壓力37112
-37068,15分,今高37068
-36847,5分,5分T22平台36847
-36822,1分,短線平台36822
-36616,30分,30分EMA10支撐36616
-36558,15分,多單成本36558保本
-36000,60分,站上短線轉強36000
-35800,日K,羊師傅反彈門檻35800
-35500,日K,羊師傅守位35500
-35000,日K,羊師傅下方守區35000`;
-const FA_VERSION = 202612161; // 20261216 15:34 更新：V轉反彈站回36,000，現價36,988、今高37,068、今低34,816，35,800/35,500/36,000已到達，35,000未到
+const FA_DEFAULT_LEVELS = `40950,日K,羊師傅上方目標40950
+40600,日K,羊師傅上方目標40600
+40324,日K,羊師傅續強先看40324
+40111,60分,今高40111
+40000,日K,羊師傅分界40000
+39603,15分,15分壓力區39603
+39227,30分,30分T22壓力39227
+39129,60分,60分T22壓力39129
+38967,1分,短線支撐38967
+38876,5分,5分平台支撐38876
+38735,15分,15分T22支撐38735
+38401,15分,今日低點38401
+38107,60分,60分布林下38107
+37816,日K,日5T支撐37816
+35277,日K,日布林下35277`;
+const FA_VERSION = 202612181; // 20261218 16:50 更新：衝40,111後拉回38,401反彈39,013，羊師傅40,000已到、40,324未到，短多但週線趨勢未扭轉
 /* ---- 羊師傅盤前點位（Threads @mr.sheeptrader）----
    每日自動更新只要改 SHEEP_DEFAULT 內容並把 SHEEP_VERSION 加 1：
    使用者端載入時若存的 sheepVersion 較舊，會自動換成新點位（保留顯示開關），
@@ -4314,7 +4315,7 @@ function sheepNormalize(saved){
     show:saved.show!==false
   };
 }
-function faDefaults(){ return { version:FA_VERSION, spot:36988, tol:60, fibHigh:39754, fibLow:36177, fibOn:true,
+function faDefaults(){ return { version:FA_VERSION, spot:39013, tol:60, fibHigh:39754, fibLow:36177, fibOn:true,
   levelsText:FA_DEFAULT_LEVELS, tfFilter:'', sheep:sheepDefault(),
   reachedLevels:{
     '37068|今高37068':{price:37068,label:'今高37068',side:'res',at:'2026-12-16T15:34:00+08:00'},
@@ -4323,8 +4324,13 @@ function faDefaults(){ return { version:FA_VERSION, spot:36988, tol:60, fibHigh:
     '35500|羊師傅守位35500':{price:35500,label:'羊師傅守位35500',side:'sup',at:'2026-12-16T15:34:00+08:00'},
     'sheep|36000|站上短線轉強':{price:36000,label:'站上短線轉強',side:'res',at:'2026-12-16T15:34:00+08:00'},
     'sheep|35800|回到才有反彈機會':{price:35800,label:'回到才有反彈機會',side:'res',at:'2026-12-16T15:34:00+08:00'},
-    'sheep|35500|今日觀察守位':{price:35500,label:'今日觀察守位',side:'sup',at:'2026-12-16T15:34:00+08:00'}
-  }, reachedClearedKeys:[], reachedAnchorSpot:36988, reachedLastSpot:36988,
+    'sheep|35500|今日觀察守位':{price:35500,label:'今日觀察守位',side:'sup',at:'2026-12-16T15:34:00+08:00'},
+    '40111|今高40111':{price:40111,label:'今高40111',side:'res',at:'2026-12-18T16:50:00+08:00'},
+    '40000|羊師傅分界40000':{price:40000,label:'羊師傅分界40000',side:'res',at:'2026-12-18T16:50:00+08:00'},
+    'sheep|40000|今日分界，站住續強':{price:40000,label:'今日分界，站住續強',side:'res',at:'2026-12-18T16:50:00+08:00'},
+    'sheep|39500|站不上40,000拉回區上緣':{price:39500,label:'站不上40,000拉回區上緣',side:'sup',at:'2026-12-18T16:50:00+08:00'},
+    'sheep|38900|拉回回測區下緣':{price:38900,label:'拉回回測區下緣',side:'sup',at:'2026-12-18T16:50:00+08:00'}
+  }, reachedClearedKeys:[], reachedAnchorSpot:39013, reachedLastSpot:39013,
   equity:500000, riskPct:2, stop:120, mult:10, initial:20000, maint:15000 }; }
 function faState(){
   if(!state.futuresAnalysis || typeof state.futuresAnalysis!=='object'){
