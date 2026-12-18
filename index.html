@@ -2549,8 +2549,8 @@ function tsmcMigrate(){
 /* 台積電量自動更新種子：排程每日更新 TSMC_SEED 並把 TSMC_SEED_VERSION 加1，
    載入時依日期合併進 tsmcLog（只補/更新種子欄位，不覆蓋使用者 ai 判讀）。
    欄位：date, est10(10點估量張), v10(10點累積量張), chg10, close(收盤量張), chg, idx */
-const TSMC_SEED_VERSION = 8;
-const TSMC_SEED = [{date:'2026-12-14', close:26699, chg:1.99, idx:0.58},{date:'2026-12-15', est10:33221, v10:12624, chg10:-2.44, close:32245, chg:-2.44, idx:-2.50},{date:'2026-12-16', est10:28832, v10:10956, chg10:-1.50, close:35982, chg:1.00, idx:2.12},{date:'2026-12-17', est10:31242, v10:11872, chg10:3.71, close:30667, chg:3.47, idx:3.80}];
+const TSMC_SEED_VERSION = 9;
+const TSMC_SEED = [{date:'2026-12-14', close:26699, chg:1.99, idx:0.58},{date:'2026-12-15', est10:33221, v10:12624, chg10:-2.44, close:32245, chg:-2.44, idx:-2.50},{date:'2026-12-16', est10:28832, v10:10956, chg10:-1.50, close:35982, chg:1.00, idx:2.12},{date:'2026-12-17', est10:31242, v10:11872, chg10:3.71, close:30667, chg:3.47, idx:3.80},{date:'2026-12-18', est10:28984, v10:11014, chg10:2.15}];
 function tsmcApplySeed(){
   if((+state.settings.tsmcSeedVersion||0) >= TSMC_SEED_VERSION) return;
   TSMC_SEED.forEach(sd=>{
@@ -4273,18 +4273,19 @@ const FA_VERSION = 202612161; // 20261216 15:34 更新：V轉反彈站回36,000�
    每日自動更新只要改 SHEEP_DEFAULT 內容並把 SHEEP_VERSION 加 1：
    使用者端載入時若存的 sheepVersion 較舊，會自動換成新點位（保留顯示開關），
    同版本內使用者手動編輯的內容不會被覆蓋。 */
-const SHEEP_VERSION = 5;
+const SHEEP_VERSION = 6;
 const SHEEP_DEFAULT = {
-  dateLabel:'1217盤前',
-  updatedAt:'1217盤前貼文（12/17 早上更新）',
-  url:'https://www.threads.com/@mr.sheeptrader/post/DhB5kc3E52T',
-  summary:'昨規劃破 35,800 往 35,000 已走完，最低 34,815，之後一路站回先前下殺途中提過的位置，夜盤尾盤收上 37,550–37,700。今日重點看 37,550–37,700 守不守得住：守住並續強，上方依序挑戰收復 38,000、38,450、38,900；概念是撐壓轉換——先前怎麼跌下來，就沿同樣位置怎麼站回去。',
+  dateLabel:'1218盤前',
+  updatedAt:'1218盤前貼文（12/18 早上補抓更新）',
+  url:'https://www.threads.com/@mr.sheeptrader/post/DhEfimOkwMm',
+  summary:'昨天守住 37,700 後一路往上，日盤到 38,450、夜盤到 38,900，美股時段再推到 39,500 與 40,000。今日分界看 40,000 站不站得住：站住續強，上方看 40,324、40,600、40,950；站不上則拉回 39,500–38,900 區間回測。趨勢還在時不預設高點、不提早逆勢。',
   levels:[
-    {price:38900, label:'續強挑戰收復', role:'壓力/上方目標'},
-    {price:38450, label:'續強挑戰收復', role:'壓力/上方目標'},
-    {price:38000, label:'續強先挑戰收復', role:'壓力/上方目標'},
-    {price:37700, label:'37550–37700守區上緣', role:'守位'},
-    {price:37550, label:'今日觀察守位下緣', role:'守位'},
+    {price:40950, label:'續強上方目標', role:'壓力/上方目標'},
+    {price:40600, label:'續強上方目標', role:'壓力/上方目標'},
+    {price:40324, label:'續強先看', role:'壓力/上方目標'},
+    {price:40000, label:'今日分界，站住續強', role:'守位'},
+    {price:39500, label:'站不上40,000拉回區上緣', role:'下方目標'},
+    {price:38900, label:'拉回回測區下緣', role:'下方目標'},
   ]
 };
 function sheepDefault(){ return {...JSON.parse(JSON.stringify(SHEEP_DEFAULT)), sheepVersion:SHEEP_VERSION, show:true}; }
