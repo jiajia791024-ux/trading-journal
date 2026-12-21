@@ -4267,7 +4267,7 @@ const FA_DEFAULT_LEVELS = `40950,日K,羊師傅上方目標40950
 38107,60分,60分布林下38107
 37816,日K,日5T支撐37816
 35277,日K,日布林下35277`;
-const FA_VERSION = 202612212; // 20261221 13:48 更新：期貨39,836、日高39,966，羊師傅39,500續站✅、40,000未站上，短線轉強但60/30分KD高檔，先回測39,377–39,176再攻機率最高
+const FA_VERSION = 202612213; // 20261221 13:48 更新：期貨39,836、日高39,966，羊師傅39,500續站✅、40,000未站上，短線轉強但60/30分KD高檔，先回測39,377–39,176再攻機率最高
 /* ---- 羊師傅盤前點位（Threads @mr.sheeptrader）----
    每日自動更新只要改 SHEEP_DEFAULT 內容並把 SHEEP_VERSION 加 1：
    使用者端載入時若存的 sheepVersion 較舊，會自動換成新點位（保留顯示開關），
@@ -4756,21 +4756,21 @@ function renderFuturesAnalysis(){
       <div class="grid2"><div class="sa-box" style="padding:8px;"><div class="l">KD %K</div><b>${m[2]}</b></div><div class="sa-box" style="padding:8px;"><div class="l">KD %D</div><b>${m[3]}</b></div></div>
       <div class="hint" style="margin-top:8px;">${m[5]}</div></div>`).join('')}
     </div>
-    <div class="hint" style="margin-top:10px;">V轉反彈站回 36,000，羊師傅短線轉強條件成立；但月/週/日大週期仍空頭，60分以下 KD 全面高檔鈍化，短線追價風險高——壓力先看今高 37,068、日EMA5 37,112、30分布林上 37,266；支撐看 36,822–36,847 平台、36,616、36,558 保本，跌破 36,000 轉強失效。</div>
+    <div class="hint" style="margin-top:10px;">12/21 站上羊師傅分界 39,500 續強，加權 +2.82% 量價配合；但 60分/30分 KD 高檔，短線追價風險高——壓力看今高 39,966–40,000、40,324、40,950；支撐看回測區 39,377–39,176、39,500 分界，跌破 39,176 劇本失效。</div>
   </div>
 
   <div class="card">
     <h2>空手操作框架 — 短線與波段分開，不混做</h2>
     <div class="fa-cards">
       <div class="fa-scard"><div class="tag">劇本 A ・ 回檔做多</div><div class="ttl">回支撐守住，再試多</div>
-        <p>回測 36,822–36,847 平台或 36,616 守住再試多，36,558 為多單保本線；跌破 36,000 轉強失效。停損放支撐下緣之下，不硬扛。</p>
-        <div class="fa-target">目標 37,068 → 37,112 → 37,266</div></div>
+        <p>回測 39,377–39,176 支撐區守住再試多；跌破 39,176 且站不回，續強劇本失效。停損放支撐下緣之下，不硬扛。</p>
+        <div class="fa-target">目標 39,966 → 40,000 → 40,324</div></div>
       <div class="fa-scard b"><div class="tag">劇本 B ・ 突破追多</div><div class="ttl">突破高點站穩，才追</div>
-        <p>突破今高 37,068 並站上日EMA5 37,112 才考慮追多；短線 KD 高檔鈍化，沒站穩前不追高，大週期仍空頭。</p>
-        <div class="fa-target">目標 37,266 → 37,435 → 37,712</div></div>
+        <p>站上 40,000 並回測不破才考慮追多；60分/30分 KD 高檔，沒站穩前不追高，週K還沒翻多。</p>
+        <div class="fa-target">目標 40,324 → 40,600 → 40,950</div></div>
       <div class="fa-scard c"><div class="tag">劇本 C ・ 不追多也不摸空</div><div class="ttl">高檔不追，逆勢不摸</div>
-        <p>短線 KD 高檔鈍化不追多，大週期空頭也不摸空。等跌破 36,822–36,847 平台與 36,616、或站不回 36,000，才考慮空。</p>
-        <div class="fa-target">空方目標 36,000 → 35,800 → 35,500</div></div>
+        <p>短線 KD 高檔不追多，站上 39,500 續強也不摸空。等跌破 39,176 支撐區下緣、或站不回 39,500，才考慮空。</p>
+        <div class="fa-target">空方目標 38,900 → 38,876 → 38,401</div></div>
     </div>
   </div>
 
