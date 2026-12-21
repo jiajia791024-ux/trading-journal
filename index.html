@@ -4274,19 +4274,18 @@ const FA_VERSION = 202612181; // 20261218 16:50 更新：衝40,111後拉回38,40
    每日自動更新只要改 SHEEP_DEFAULT 內容並把 SHEEP_VERSION 加 1：
    使用者端載入時若存的 sheepVersion 較舊，會自動換成新點位（保留顯示開關），
    同版本內使用者手動編輯的內容不會被覆蓋。 */
-const SHEEP_VERSION = 6;
+const SHEEP_VERSION = 7;
 const SHEEP_DEFAULT = {
-  dateLabel:'1218盤前',
-  updatedAt:'1218盤前貼文（12/18 早上補抓更新）',
-  url:'https://www.threads.com/@mr.sheeptrader/post/DhEfimOkwMm',
-  summary:'昨天守住 37,700 後一路往上，日盤到 38,450、夜盤到 38,900，美股時段再推到 39,500 與 40,000。今日分界看 40,000 站不站得住：站住續強，上方看 40,324、40,600、40,950；站不上則拉回 39,500–38,900 區間回測。趨勢還在時不預設高點、不提早逆勢。',
+  dateLabel:'1221盤前',
+  updatedAt:'1221盤前貼文（12/21 早上補抓更新）',
+  url:'https://www.threads.com/@mr.sheeptrader/post/DhMN4jDk7ze',
+  summary:'週五守住 38,450 後推回 38,900，夜盤轉撐，再推回 39,500 並守住。今日分界看 39,500 有沒有續站：續站續強往 40,000 收復，推上 40,000 再看 40,324、40,950 挑戰；破回 39,500 則維持週五的 39,500–38,900 震盪區間。',
   levels:[
-    {price:40950, label:'續強上方目標', role:'壓力/上方目標'},
-    {price:40600, label:'續強上方目標', role:'壓力/上方目標'},
-    {price:40324, label:'續強先看', role:'壓力/上方目標'},
-    {price:40000, label:'今日分界，站住續強', role:'守位'},
-    {price:39500, label:'站不上40,000拉回區上緣', role:'下方目標'},
-    {price:38900, label:'拉回回測區下緣', role:'下方目標'},
+    {price:40950, label:'推上40000續往挑戰', role:'壓力/上方目標'},
+    {price:40324, label:'推上40000續往挑戰', role:'壓力/上方目標'},
+    {price:40000, label:'續站39500往收復', role:'壓力/上方目標'},
+    {price:39500, label:'今日分界，續站續強', role:'守位'},
+    {price:38900, label:'破39500震盪區下緣', role:'下方目標'},
   ]
 };
 function sheepDefault(){ return {...JSON.parse(JSON.stringify(SHEEP_DEFAULT)), sheepVersion:SHEEP_VERSION, show:true}; }
