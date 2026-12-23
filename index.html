@@ -4279,18 +4279,17 @@ const FA_VERSION = 202612224; // 20261222 20:17 夜盤更新：現價38,370，�
    每日自動更新只要改 SHEEP_DEFAULT 內容並把 SHEEP_VERSION 加 1：
    使用者端載入時若存的 sheepVersion 較舊，會自動換成新點位（保留顯示開關），
    同版本內使用者手動編輯的內容不會被覆蓋。 */
-const SHEEP_VERSION = 8;
+const SHEEP_VERSION = 9;
 const SHEEP_DEFAULT = {
-  dateLabel:'1222盤前',
-  updatedAt:'1222盤前貼文（12/22 08:45 自動更新）',
-  url:'https://www.threads.com/@mr.sheeptrader/post/DhOyc7HkxBa',
-  summary:'昨日先跌破 39,500 回測、最低 39,056，盤中撐回 39,500，夜盤推上 40,000、最高 40,074。今日守位看 40,000 推上後能不能轉撐續強，續強目標 40,324、40,950；站不上 40,000 往 39,500 回測，再破 39,500 注意轉弱，跌破 38,900 大格局轉弱。有撐則慣性不變、往上規劃，不預設高點。',
+  dateLabel:'1223盤前',
+  updatedAt:'1223盤前貼文（12/23 08:45 自動更新）',
+  url:'https://www.threads.com/@mr.sheeptrader/post/DhRWjgSkyG0',
+  summary:'昨日空單出場後，夜盤在 38,450 到底部之間震盪。今日關鍵看 38,450 有沒有守住：短線續強先回到 38,900，站回 38,900 才有整體多方轉強機會；低於 38,450 維持弱勢，若再破 38,100，下方往 37,550 規劃。',
   levels:[
-    {price:40950, label:'續強上方目標', role:'壓力/上方目標'},
-    {price:40324, label:'續強上方目標', role:'壓力/上方目標'},
-    {price:40000, label:'今日守位，推上轉撐續強', role:'守位'},
-    {price:39500, label:'站不上40000回測，再破轉弱', role:'下方目標'},
-    {price:38900, label:'破此大格局轉弱', role:'下方目標'},
+    {price:38900, label:'站回才有整體多方轉強機會', role:'壓力/上方目標'},
+    {price:38450, label:'今日關鍵守位，低於維持弱勢', role:'守位'},
+    {price:38100, label:'破此往下規劃', role:'下方目標'},
+    {price:37550, label:'破38100下方目標', role:'下方目標'},
   ]
 };
 function sheepDefault(){ return {...JSON.parse(JSON.stringify(SHEEP_DEFAULT)), sheepVersion:SHEEP_VERSION, show:true}; }
@@ -4332,10 +4331,7 @@ function faDefaults(){ return { version:FA_VERSION, spot:38370, tol:60, fibHigh:
     '38876|反彈壓力區下緣38876':{price:38876,label:'反彈壓力區下緣38876',side:'res',at:'2026-12-22T20:17:00+08:00'},
     '38513|今日低點38513':{price:38513,label:'今日低點38513',side:'sup',at:'2026-12-22T20:17:00+08:00'},
     '38401|前低38401已跌破':{price:38401,label:'前低38401已跌破',side:'sup',at:'2026-12-22T20:17:00+08:00'},
-    '38294|夜盤低點38294':{price:38294,label:'夜盤低點38294',side:'sup',at:'2026-12-22T20:17:00+08:00'},
-    'sheep|40000|今日守位，推上轉撐續強':{price:40000,label:'羊師傅 今日守位，推上轉撐續強',side:'res',at:'2026-12-22T20:17:00+08:00'},
-    'sheep|39500|站不上40000回測，再破轉弱':{price:39500,label:'羊師傅 站不上40000回測，再破轉弱',side:'res',at:'2026-12-22T20:17:00+08:00'},
-    'sheep|38900|破此大格局轉弱':{price:38900,label:'羊師傅 破此大格局轉弱',side:'res',at:'2026-12-22T20:17:00+08:00'}
+    '38294|夜盤低點38294':{price:38294,label:'夜盤低點38294',side:'sup',at:'2026-12-22T20:17:00+08:00'}
   }, reachedClearedKeys:[], reachedAnchorSpot:38370, reachedLastSpot:38370,
   equity:500000, riskPct:2, stop:120, mult:10, initial:20000, maint:15000 }; }
 function faState(){
