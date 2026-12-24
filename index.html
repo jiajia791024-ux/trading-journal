@@ -2549,8 +2549,8 @@ function tsmcMigrate(){
 /* 台積電量自動更新種子：排程每日更新 TSMC_SEED 並把 TSMC_SEED_VERSION 加1，
    載入時依日期合併進 tsmcLog（只補/更新種子欄位，不覆蓋使用者 ai 判讀）。
    欄位：date, est10(10點估量張), v10(10點累積量張), chg10, close(收盤量張), chg, idx */
-const TSMC_SEED_VERSION = 15;
-const TSMC_SEED = [{date:'2026-12-14', close:26699, chg:1.99, idx:0.58},{date:'2026-12-15', est10:33221, v10:12624, chg10:-2.44, close:32245, chg:-2.44, idx:-2.50},{date:'2026-12-16', est10:28832, v10:10956, chg10:-1.50, close:35982, chg:1.00, idx:2.12},{date:'2026-12-17', est10:31242, v10:11872, chg10:3.71, close:30667, chg:3.47, idx:3.80},{date:'2026-12-18', est10:28984, v10:11014, chg10:2.15, close:48878, chg:1.67, idx:0.44},{date:'2026-12-21', close:25754, chg:3.29, idx:2.82},{date:'2026-12-22', est10:19321, v10:7342, chg10:-0.68, close:21921, chg:-2.28, idx:-2.16},{date:'2026-12-23', close:23877, chg:-3.73, idx:-3.61},{date:'2026-12-24', est10:17174, v10:6526, chg10:2.66}];
+const TSMC_SEED_VERSION = 16;
+const TSMC_SEED = [{date:'2026-12-14', close:26699, chg:1.99, idx:0.58},{date:'2026-12-15', est10:33221, v10:12624, chg10:-2.44, close:32245, chg:-2.44, idx:-2.50},{date:'2026-12-16', est10:28832, v10:10956, chg10:-1.50, close:35982, chg:1.00, idx:2.12},{date:'2026-12-17', est10:31242, v10:11872, chg10:3.71, close:30667, chg:3.47, idx:3.80},{date:'2026-12-18', est10:28984, v10:11014, chg10:2.15, close:48878, chg:1.67, idx:0.44},{date:'2026-12-21', close:25754, chg:3.29, idx:2.82},{date:'2026-12-22', est10:19321, v10:7342, chg10:-0.68, close:21921, chg:-2.28, idx:-2.16},{date:'2026-12-23', close:23877, chg:-3.73, idx:-3.61},{date:'2026-12-24', est10:17174, v10:6526, chg10:2.66, close:13512, chg:2.66, idx:2.06}];
 function tsmcApplySeed(){
   if((+state.settings.tsmcSeedVersion||0) >= TSMC_SEED_VERSION) return;
   TSMC_SEED.forEach(sd=>{
