@@ -2549,8 +2549,8 @@ function tsmcMigrate(){
 /* 台積電量自動更新種子：排程每日更新 TSMC_SEED 並把 TSMC_SEED_VERSION 加1，
    載入時依日期合併進 tsmcLog（只補/更新種子欄位，不覆蓋使用者 ai 判讀）。
    欄位：date, est10(10點估量張), v10(10點累積量張), chg10, close(收盤量張), chg, idx */
-const TSMC_SEED_VERSION = 13;
-const TSMC_SEED = [{date:'2026-12-14', close:26699, chg:1.99, idx:0.58},{date:'2026-12-15', est10:33221, v10:12624, chg10:-2.44, close:32245, chg:-2.44, idx:-2.50},{date:'2026-12-16', est10:28832, v10:10956, chg10:-1.50, close:35982, chg:1.00, idx:2.12},{date:'2026-12-17', est10:31242, v10:11872, chg10:3.71, close:30667, chg:3.47, idx:3.80},{date:'2026-12-18', est10:28984, v10:11014, chg10:2.15, close:48878, chg:1.67, idx:0.44},{date:'2026-12-21', close:25754, chg:3.29, idx:2.82},{date:'2026-12-22', est10:19321, v10:7342, chg10:-0.68, close:21921, chg:-2.28, idx:-2.16}];
+const TSMC_SEED_VERSION = 14;
+const TSMC_SEED = [{date:'2026-12-14', close:26699, chg:1.99, idx:0.58},{date:'2026-12-15', est10:33221, v10:12624, chg10:-2.44, close:32245, chg:-2.44, idx:-2.50},{date:'2026-12-16', est10:28832, v10:10956, chg10:-1.50, close:35982, chg:1.00, idx:2.12},{date:'2026-12-17', est10:31242, v10:11872, chg10:3.71, close:30667, chg:3.47, idx:3.80},{date:'2026-12-18', est10:28984, v10:11014, chg10:2.15, close:48878, chg:1.67, idx:0.44},{date:'2026-12-21', close:25754, chg:3.29, idx:2.82},{date:'2026-12-22', est10:19321, v10:7342, chg10:-0.68, close:21921, chg:-2.28, idx:-2.16},{date:'2026-12-23', close:23877, chg:-3.73, idx:-3.61}];
 function tsmcApplySeed(){
   if((+state.settings.tsmcSeedVersion||0) >= TSMC_SEED_VERSION) return;
   TSMC_SEED.forEach(sd=>{
@@ -4279,17 +4279,17 @@ const FA_VERSION = 202612224; // 20261222 20:17 夜盤更新：現價38,370，�
    每日自動更新只要改 SHEEP_DEFAULT 內容並把 SHEEP_VERSION 加 1：
    使用者端載入時若存的 sheepVersion 較舊，會自動換成新點位（保留顯示開關），
    同版本內使用者手動編輯的內容不會被覆蓋。 */
-const SHEEP_VERSION = 9;
+const SHEEP_VERSION = 10;
 const SHEEP_DEFAULT = {
-  dateLabel:'1223盤前',
-  updatedAt:'1223盤前貼文（12/23 08:45 自動更新）',
-  url:'https://www.threads.com/@mr.sheeptrader/post/DhRWjgSkyG0',
-  summary:'昨日空單出場後，夜盤在 38,450 到底部之間震盪。今日關鍵看 38,450 有沒有守住：短線續強先回到 38,900，站回 38,900 才有整體多方轉強機會；低於 38,450 維持弱勢，若再破 38,100，下方往 37,550 規劃。',
+  dateLabel:'1224盤前',
+  updatedAt:'1224盤前貼文（12/24 08:55 更新）',
+  url:'https://www.threads.com/@mr.sheeptrader/post/DhT8h1pE-0i',
+  summary:'昨日上方 38,900 未能站回、跌破 38,450 後如規劃往 37,550 靠近。今日關鍵看 38,100 能否重新站回；低於 37,800 偏弱勢震盪，若再破 37,550，下方往 36,600 規劃。',
   levels:[
-    {price:38900, label:'站回才有整體多方轉強機會', role:'壓力/上方目標'},
-    {price:38450, label:'今日關鍵守位，低於維持弱勢', role:'守位'},
-    {price:38100, label:'破此往下規劃', role:'下方目標'},
-    {price:37550, label:'破38100下方目標', role:'下方目標'},
+    {price:38100, label:'今日關鍵，觀察能否重新站回', role:'守位/壓力'},
+    {price:37800, label:'低於偏弱勢震盪', role:'守位'},
+    {price:37550, label:'破此續往下規劃', role:'下方目標'},
+    {price:36600, label:'破37550下方目標', role:'下方目標'},
   ]
 };
 function sheepDefault(){ return {...JSON.parse(JSON.stringify(SHEEP_DEFAULT)), sheepVersion:SHEEP_VERSION, show:true}; }
