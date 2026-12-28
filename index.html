@@ -4279,17 +4279,18 @@ const FA_VERSION = 202612224; // 20261222 20:17 夜盤更新：現價38,370，�
    每日自動更新只要改 SHEEP_DEFAULT 內容並把 SHEEP_VERSION 加 1：
    使用者端載入時若存的 sheepVersion 較舊，會自動換成新點位（保留顯示開關），
    同版本內使用者手動編輯的內容不會被覆蓋。 */
-const SHEEP_VERSION = 10;
+const SHEEP_VERSION = 11;
 const SHEEP_DEFAULT = {
-  dateLabel:'1224盤前',
-  updatedAt:'1224盤前貼文（12/24 08:55 更新）',
-  url:'https://www.threads.com/@mr.sheeptrader/post/DhT8h1pE-0i',
-  summary:'昨日上方 38,900 未能站回、跌破 38,450 後如規劃往 37,550 靠近。今日關鍵看 38,100 能否重新站回；低於 37,800 偏弱勢震盪，若再破 37,550，下方往 36,600 規劃。',
+  dateLabel:'1228盤前',
+  updatedAt:'1228盤前貼文（12/28 08:45 更新）',
+  url:'https://www.threads.com/@mr.sheeptrader/post/DheOpo0EzGL',
+  summary:'夜盤跌破 38,450、回落到 37,900 附近。今日先看 37,900 有沒有撐；大格局要站回 38,450、再上 38,900 才有望轉強。若跌破 37,900，維持弱勢規劃，下方依序看 37,400、36,600。',
   levels:[
-    {price:38100, label:'今日關鍵，觀察能否重新站回', role:'守位/壓力'},
-    {price:37800, label:'低於偏弱勢震盪', role:'守位'},
-    {price:37550, label:'破此續往下規劃', role:'下方目標'},
-    {price:36600, label:'破37550下方目標', role:'下方目標'},
+    {price:38900, label:'站回才有望大格局轉強', role:'上方目標/壓力'},
+    {price:38450, label:'站回轉強第一門檻', role:'壓力/守位'},
+    {price:37900, label:'今日關鍵守位，看有沒有撐', role:'守位'},
+    {price:37400, label:'破37900下方目標', role:'下方目標'},
+    {price:36600, label:'破37900續往下目標', role:'下方目標'},
   ]
 };
 function sheepDefault(){ return {...JSON.parse(JSON.stringify(SHEEP_DEFAULT)), sheepVersion:SHEEP_VERSION, show:true}; }
