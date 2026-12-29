@@ -2549,8 +2549,8 @@ function tsmcMigrate(){
 /* 台積電量自動更新種子：排程每日更新 TSMC_SEED 並把 TSMC_SEED_VERSION 加1，
    載入時依日期合併進 tsmcLog（只補/更新種子欄位，不覆蓋使用者 ai 判讀）。
    欄位：date, est10(10點估量張), v10(10點累積量張), chg10, close(收盤量張), chg, idx */
-const TSMC_SEED_VERSION = 19;
-const TSMC_SEED = [{date:'2026-12-14', close:26699, chg:1.99, idx:0.58},{date:'2026-12-15', est10:33221, v10:12624, chg10:-2.44, close:32245, chg:-2.44, idx:-2.50},{date:'2026-12-16', est10:28832, v10:10956, chg10:-1.50, close:35982, chg:1.00, idx:2.12},{date:'2026-12-17', est10:31242, v10:11872, chg10:3.71, close:30667, chg:3.47, idx:3.80},{date:'2026-12-18', est10:28984, v10:11014, chg10:2.15, close:48878, chg:1.67, idx:0.44},{date:'2026-12-21', close:25754, chg:3.29, idx:2.82},{date:'2026-12-22', est10:19321, v10:7342, chg10:-0.68, close:21921, chg:-2.28, idx:-2.16},{date:'2026-12-23', close:23877, chg:-3.73, idx:-3.61},{date:'2026-12-24', est10:17174, v10:6526, chg10:2.66, close:13512, chg:2.66, idx:2.06},{date:'2026-12-28', est10:14576, v10:5539, chg10:-0.94, close:17762, chg:0, idx:-0.45},{date:'2026-12-29', est10:15247, v10:5794, chg10:0.94}];
+const TSMC_SEED_VERSION = 20;
+const TSMC_SEED = [{date:'2026-12-14', close:26699, chg:1.99, idx:0.58},{date:'2026-12-15', est10:33221, v10:12624, chg10:-2.44, close:32245, chg:-2.44, idx:-2.50},{date:'2026-12-16', est10:28832, v10:10956, chg10:-1.50, close:35982, chg:1.00, idx:2.12},{date:'2026-12-17', est10:31242, v10:11872, chg10:3.71, close:30667, chg:3.47, idx:3.80},{date:'2026-12-18', est10:28984, v10:11014, chg10:2.15, close:48878, chg:1.67, idx:0.44},{date:'2026-12-21', close:25754, chg:3.29, idx:2.82},{date:'2026-12-22', est10:19321, v10:7342, chg10:-0.68, close:21921, chg:-2.28, idx:-2.16},{date:'2026-12-23', close:23877, chg:-3.73, idx:-3.61},{date:'2026-12-24', est10:17174, v10:6526, chg10:2.66, close:13512, chg:2.66, idx:2.06},{date:'2026-12-28', est10:14576, v10:5539, chg10:-0.94, close:17762, chg:0, idx:-0.45},{date:'2026-12-29', est10:15247, v10:5794, chg10:0.94, close:16027, chg:0.94, idx:2.39}];
 function tsmcApplySeed(){
   if((+state.settings.tsmcSeedVersion||0) >= TSMC_SEED_VERSION) return;
   TSMC_SEED.forEach(sd=>{
@@ -4254,16 +4254,25 @@ function setMacaronTheme(key){
 }
 
 /* ---------------- 期貨分析 / 股票分析（新增分頁） ---------------- */
-const FA_DEFAULT_LEVELS = `39700,日K,羊師傅壓力區上緣39700
+const FA_DEFAULT_LEVELS = `40111,斐波,Premium溢價區上緣40111
+39850,斐波,溢價區39850
+39392,斐波,溢價區下緣39392
+39273,斐波,斐波-0.1延伸39273
+39700,日K,羊師傅壓力區上緣39700
 39500,日K,羊師傅壓力區下緣39500
 39094,60分,前高壓力39094
 38948,15分,今日高點38948
 38900,日K,羊師傅今日關鍵38900
+38791,斐波,斐波0.17回測38791
 38713,15分,近端支撐38713
 38589,15分,今日回測低38589
 38450,日K,羊師傅轉弱門檻38450
+38202,斐波,斐波0.5中軸38202
+37612,斐波,斐波0.83深回測37612
+37309,斐波,斐波1.0低點37309
+37131,斐波,斐波1.1失效37131
 37900,日K,前守位37900`;
-const FA_VERSION = 202612291; // 20261229 09:45 TradingView 更新：現價38,896，今日高38,948，羊師傅關鍵38,900續站看39,500-39,700，跌破38,450轉弱
+const FA_VERSION = 202612292; // 20261229 09:45 TradingView 更新：現價38,896，今日高38,948，羊師傅關鍵38,900續站看39,500-39,700，跌破38,450轉弱
 /* ---- 羊師傅盤前點位（Threads @mr.sheeptrader）----
    每日自動更新只要改 SHEEP_DEFAULT 內容並把 SHEEP_VERSION 加 1：
    使用者端載入時若存的 sheepVersion 較舊，會自動換成新點位（保留顯示開關），
@@ -4307,7 +4316,7 @@ function sheepNormalize(saved){
     show:saved.show!==false
   };
 }
-function faDefaults(){ return { version:FA_VERSION, spot:38896, tol:60, fibHigh:38948, fibLow:37309, fibOn:true,
+function faDefaults(){ return { version:FA_VERSION, spot:39041, tol:60, fibHigh:38948, fibLow:37309, fibOn:true,
   levelsText:FA_DEFAULT_LEVELS, tfFilter:'', sheep:sheepDefault(),
   reachedLevels:{
     '38900|羊師傅今日關鍵38900':{price:38900,label:'羊師傅今日關鍵38900',side:'res',at:'2026-12-29T09:45:00+08:00'},
@@ -4642,7 +4651,7 @@ function faPaint(){
   });
   // level map
   let html='', inserted=false;
-  const spotRow='<div class="fa-spotrow"><div class="p">'+faFmt(spot)+'</div><div class="name">現價位置（12/29 09:45 TradingView 快照）— 上方先看今日高 38,948，下方先看 38,713 與 38,589</div><div style="text-align:right;font-size:11px;color:#c8d2dc;">壓力在上・支撐在下</div></div>';
+  const spotRow='<div class="fa-spotrow"><div class="p">'+faFmt(spot)+'</div><div class="name">現價位置（12/29 13:52 截圖快照）— 上方先看 39,273／39,392，下方先看 38,900 與 38,791</div><div style="text-align:right;font-size:11px;color:#c8d2dc;">壓力在上・支撐在下</div></div>';
   shown.forEach(g=>{
     if(!inserted && !g.isRes){ html+=spotRow; inserted=true; }
     const strength=Math.min(6, g.tfs.length+g.items.length-1);
@@ -4698,7 +4707,7 @@ function renderFuturesAnalysis(){
       <div>
         <div class="hint">台指期現價（快照，非即時）</div>
         <div class="fa-price" id="faSnapPrice">${faFmt(fa.spot)}</div>
-        <div class="hint" style="font-size:13px;">12/29 09:45 TradingView 讀值：現價 38,896，今日高 38,948。羊師傅關鍵 38,900 續站看 39,500–39,700；38,900 上不去先震盪回測，跌破 38,450 轉弱。</div>
+        <div class="hint" style="font-size:13px;">12/29 13:52 截圖讀值：現價 39,041，今日高 39,273（碰斐波 -0.1）。羊師傅關鍵 38,900 續站看 39,500–39,700；38,900 上不去先震盪回測，跌破 38,450 轉弱。</div>
       </div>
       <div class="fa-verdict"><div class="hint">空手劇本</div><div class="t">38,900續站才強，貼壓不追</div><div class="hint" id="faVerdictText" style="font-size:13px;"></div></div>
     </div>
@@ -4710,7 +4719,7 @@ function renderFuturesAnalysis(){
     </div>
     <div class="grid2" style="margin-top:14px;">
       <div class="field"><label>手動輸入現價（算距離用，不影響打勾）</label><input type="number" value="${fa.spot}" oninput="faSetNum('spot',this)"></div>
-      <div class="field"><label>&nbsp;</label><button class="ghost-btn" onclick="faSet('spot',38896);render();">回到快照 38,896</button></div>
+      <div class="field"><label>&nbsp;</label><button class="ghost-btn" onclick="faSet('spot',39041);render();">回到快照 39,041</button></div>
     </div>
     <div class="hint" id="faSpotNote" style="font-size:13px;"></div>
     <div class="fa-reached-summary" id="faReachedSummary"></div>
@@ -4783,7 +4792,7 @@ function renderFuturesAnalysis(){
     </div>
     <div id="faCalcOut"></div>
   </details>
-  <div class="hint">提醒：快照價位來自 12/29 09:45 TradingView 讀值，不是即時行情；這是整理工具，不是投資建議。</div>`;
+  <div class="hint">提醒：快照價位來自 12/29 13:52 截圖讀值，不是即時行情；這是整理工具，不是投資建議。</div>`;
 }
 
 /* ---- 股票分析（FinMind 盤後） ---- */
