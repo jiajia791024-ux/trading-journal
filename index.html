@@ -4254,31 +4254,39 @@ function setMacaronTheme(key){
 }
 
 /* ---------------- 期貨分析 / 股票分析（新增分頁） ---------------- */
-const FA_DEFAULT_LEVELS = `39700,日K,羊師傅壓力區上緣39700
+const FA_DEFAULT_LEVELS = `40111,斐波,Premium溢價區上緣40111
+39850,斐波,溢價區39850
+39392,斐波,溢價區下緣39392
+39273,斐波,斐波-0.1延伸39273
+39700,日K,羊師傅壓力區上緣39700
 39500,日K,羊師傅壓力區下緣39500
 39094,60分,前高壓力39094
 38948,15分,今日高點38948
 38900,日K,羊師傅今日關鍵38900
+38791,斐波,斐波0.17回測38791
 38713,15分,近端支撐38713
 38589,15分,今日回測低38589
 38450,日K,羊師傅轉弱門檻38450
+38202,斐波,斐波0.5中軸38202
+37612,斐波,斐波0.83深回測37612
+37309,斐波,斐波1.0低點37309
+37131,斐波,斐波1.1失效37131
 37900,日K,前守位37900`;
-const FA_VERSION = 202612291; // 20261229 09:45 TradingView 更新：現價38,896，今日高38,948，羊師傅關鍵38,900續站看39,500-39,700，跌破38,450轉弱
+const FA_VERSION = 202612301; // 20261230 夜盤收38,709，羊師傅關鍵38,900站回看39,500，站不回38,900-38,450震盪
 /* ---- 羊師傅盤前點位（Threads @mr.sheeptrader）----
    每日自動更新只要改 SHEEP_DEFAULT 內容並把 SHEEP_VERSION 加 1：
    使用者端載入時若存的 sheepVersion 較舊，會自動換成新點位（保留顯示開關），
    同版本內使用者手動編輯的內容不會被覆蓋。 */
-const SHEEP_VERSION = 12;
+const SHEEP_VERSION = 13;
 const SHEEP_DEFAULT = {
-  dateLabel:'1229盤前',
-  updatedAt:'1229盤前貼文（12/29 09:27 補抓更新）',
-  url:'https://www.threads.com/@mr.sheeptrader/post/Dhg0aQxEya9',
-  summary:'夜盤守住 37,900 後站上 38,450 並收高。今日關鍵看 38,900 能不能續站；續強往 39,500–39,700 壓力區挑戰。若 38,900 上不去，先看 38,900–38,450 區間震盪回測；跌破 38,450 則又轉弱，回到前兩天的區間。',
+  dateLabel:'1230盤前',
+  updatedAt:'1230盤前貼文（12/30 早上更新）',
+  url:'https://www.threads.com/@mr.sheeptrader/post/DhjZGAtk0yu',
+  summary:'昨天收上 38,900 後夜盤震盪回落。今日關鍵看 38,900 有沒有站回續強；站回往 39,500 滿足看，站不回就是 38,900–38,450 區間震盪回測。',
   levels:[
-    {price:39700, label:'續強挑戰壓力區上緣', role:'上方目標/壓力'},
-    {price:39500, label:'續強挑戰壓力區下緣', role:'上方目標/壓力'},
-    {price:38900, label:'今日關鍵，看有沒有續站', role:'守位'},
-    {price:38450, label:'跌破轉弱、回前兩天區間', role:'守位'},
+    {price:39500, label:'站回續強滿足目標', role:'上方目標/壓力'},
+    {price:38900, label:'今日關鍵，看有沒有站回續強', role:'守位'},
+    {price:38450, label:'震盪回測區間下緣', role:'守位'},
   ]
 };
 function sheepDefault(){ return {...JSON.parse(JSON.stringify(SHEEP_DEFAULT)), sheepVersion:SHEEP_VERSION, show:true}; }
@@ -4307,7 +4315,7 @@ function sheepNormalize(saved){
     show:saved.show!==false
   };
 }
-function faDefaults(){ return { version:FA_VERSION, spot:38896, tol:60, fibHigh:38948, fibLow:37309, fibOn:true,
+function faDefaults(){ return { version:FA_VERSION, spot:38709, tol:60, fibHigh:38948, fibLow:37309, fibOn:true,
   levelsText:FA_DEFAULT_LEVELS, tfFilter:'', sheep:sheepDefault(),
   reachedLevels:{
     '38900|羊師傅今日關鍵38900':{price:38900,label:'羊師傅今日關鍵38900',side:'res',at:'2026-12-29T09:45:00+08:00'},
@@ -4642,7 +4650,7 @@ function faPaint(){
   });
   // level map
   let html='', inserted=false;
-  const spotRow='<div class="fa-spotrow"><div class="p">'+faFmt(spot)+'</div><div class="name">現價位置（12/29 09:45 TradingView 快照）— 上方先看今日高 38,948，下方先看 38,713 與 38,589</div><div style="text-align:right;font-size:11px;color:#c8d2dc;">壓力在上・支撐在下</div></div>';
+  const spotRow='<div class="fa-spotrow"><div class="p">'+faFmt(spot)+'</div><div class="name">現價位置（12/30 夜盤快照）— 上方先看 38,791 與羊師傅關鍵 38,900，下方先看 38,613 與 38,450</div><div style="text-align:right;font-size:11px;color:#c8d2dc;">壓力在上・支撐在下</div></div>';
   shown.forEach(g=>{
     if(!inserted && !g.isRes){ html+=spotRow; inserted=true; }
     const strength=Math.min(6, g.tfs.length+g.items.length-1);
@@ -4698,19 +4706,19 @@ function renderFuturesAnalysis(){
       <div>
         <div class="hint">台指期現價（快照，非即時）</div>
         <div class="fa-price" id="faSnapPrice">${faFmt(fa.spot)}</div>
-        <div class="hint" style="font-size:13px;">12/29 09:45 TradingView 讀值：現價 38,896，今日高 38,948。羊師傅關鍵 38,900 續站看 39,500–39,700；38,900 上不去先震盪回測，跌破 38,450 轉弱。</div>
+        <div class="hint" style="font-size:13px;">12/30 夜盤收 38,709（30分EMA20約38,799，價在線下，趨勢過濾轉弱）。羊師傅關鍵 38,900 站回看 39,500，站不回 38,900–38,450 震盪回測；斐波0.17在38,791。</div>
       </div>
-      <div class="fa-verdict"><div class="hint">空手劇本</div><div class="t">38,900續站才強，貼壓不追</div><div class="hint" id="faVerdictText" style="font-size:13px;"></div></div>
+      <div class="fa-verdict"><div class="hint">空手劇本</div><div class="t">38,900站不回先震盪，觀望</div><div class="hint" id="faVerdictText" style="font-size:13px;"></div></div>
     </div>
     <div class="fa-range"><div class="fa-dot" id="faRangeDot"></div></div>
     <div class="fa-range-labels">
-      <div>近端支撐帶下緣<b style="color:var(--cyan)" id="faRangeSup">38,589</b></div>
+      <div>近端支撐帶下緣<b style="color:var(--cyan)" id="faRangeSup">38,613</b></div>
       <div id="faRangeMid">現價位置</div>
-      <div>近端壓力高點<b style="color:#e08a3c" id="faRangeRes">38,948</b></div>
+      <div>近端壓力高點<b style="color:#e08a3c" id="faRangeRes">38,791</b></div>
     </div>
     <div class="grid2" style="margin-top:14px;">
       <div class="field"><label>手動輸入現價（算距離用，不影響打勾）</label><input type="number" value="${fa.spot}" oninput="faSetNum('spot',this)"></div>
-      <div class="field"><label>&nbsp;</label><button class="ghost-btn" onclick="faSet('spot',38896);render();">回到快照 38,896</button></div>
+      <div class="field"><label>&nbsp;</label><button class="ghost-btn" onclick="faSet('spot',38709);render();">回到快照 38,709</button></div>
     </div>
     <div class="hint" id="faSpotNote" style="font-size:13px;"></div>
     <div class="fa-reached-summary" id="faReachedSummary"></div>
@@ -4737,7 +4745,7 @@ function renderFuturesAnalysis(){
   </div>
 
   <div class="card">
-    <h2>各週期動能（12/29 上午 TradingView K線計算）</h2>
+    <h2>各週期動能（12/30 夜盤 TradingView K線計算）</h2>
     <div class="fa-cards">${momentum.map(m=>`
       <div class="fa-mcard"><div class="tf">${m[0]}</div><div class="hint">${m[1]}</div>
       <div class="kd">${m[2]}</div><div class="hint">KD %K</div>
@@ -4745,21 +4753,21 @@ function renderFuturesAnalysis(){
       <div class="grid2"><div class="sa-box" style="padding:8px;"><div class="l">KD %K</div><b>${m[2]}</b></div><div class="sa-box" style="padding:8px;"><div class="l">KD %D</div><b>${m[3]}</b></div></div>
       <div class="hint" style="margin-top:8px;">${m[5]}</div></div>`).join('')}
     </div>
-    <div class="hint" style="margin-top:10px;">12/29 上午 15分 KD 79.0 高檔——壓力看 38,948、39,094、39,500；支撐看 38,713、38,589、38,450。</div>
+    <div class="hint" style="margin-top:10px;">12/30 夜盤：30分價在EMA20（38,799）下方，趨勢過濾轉弱，防守看38,613——壓力38,791、38,900、39,273；支撐38,613、38,450、38,202。</div>
   </div>
 
   <div class="card">
     <h2>空手操作框架 — 短線與波段分開，不混做</h2>
     <div class="fa-cards">
-      <div class="fa-scard"><div class="tag">劇本 A ・ 站穩試多（模擬）</div><div class="ttl">站穩38,948才試多</div>
-        <p>15分站穩 38,948、回測 38,900 不破才模擬一口；先掛智慧停損，不攤平。</p>
-        <div class="fa-target">目標 39,094 → 39,500</div></div>
-      <div class="fa-scard b"><div class="tag">劇本 B ・ 反彈做空</div><div class="ttl">38,948不過滯漲才空</div>
-        <p>反彈不過 38,948 滯漲才考慮空；站穩 38,948 上方，空單理由破。</p>
-        <div class="fa-target">目標 38,713 → 38,589 → 38,450</div></div>
-      <div class="fa-scard c"><div class="tag">劇本 C ・ 跌破等待</div><div class="ttl">跌破38,450轉弱不接刀</div>
-        <p>跌破 38,450 回前兩天區間，不低接、不攤平；等重新站回 38,900 再評估。</p>
-        <div class="fa-target">觀察 38,450／37,900／38,900</div></div>
+      <div class="fa-scard"><div class="tag">劇本 A ・ 站穩試多（模擬）</div><div class="ttl">站回38,900才試多</div>
+        <p>站回 38,900、回測不破才模擬一口；先掛智慧停損，不攤平。</p>
+        <div class="fa-target">目標 39,273 → 39,500</div></div>
+      <div class="fa-scard b"><div class="tag">劇本 B ・ 反彈做空</div><div class="ttl">38,900不過滯漲才空</div>
+        <p>反彈不過 38,900 滯漲才考慮空；站回 38,900 上方，空單理由破。</p>
+        <div class="fa-target">目標 38,613 → 38,450 → 38,202</div></div>
+      <div class="fa-scard c"><div class="tag">劇本 C ・ 跌破等待</div><div class="ttl">跌破38,613防守轉弱</div>
+        <p>跌破防守 38,613 先看 38,450，不低接、不攤平；等重新站回 38,900 再評估。</p>
+        <div class="fa-target">觀察 38,450／38,202／38,900</div></div>
     </div>
   </div>
 
@@ -4783,7 +4791,7 @@ function renderFuturesAnalysis(){
     </div>
     <div id="faCalcOut"></div>
   </details>
-  <div class="hint">提醒：快照價位來自 12/29 09:45 TradingView 讀值，不是即時行情；這是整理工具，不是投資建議。</div>`;
+  <div class="hint">提醒：快照價位來自 12/30 夜盤讀值，不是即時行情；這是整理工具，不是投資建議。</div>`;
 }
 
 /* ---- 股票分析（FinMind 盤後） ---- */
